@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import './pages.css';
 
-import { STEPS, STEP_INFO, SERVICES, RUNNING_STATUSES, parseFilename } from './diagnostics/constants';
+import { DEFAULT_CMS_PARAMS, toCmsQuery } from './diagnostics/cmsParams';
+import { STEPS, STEP_INFO, SERVICES, RUNNING_STATUSES } from './diagnostics/constants';
 import Step1Connect from './diagnostics/Step1Connect';
 import Step2Configure from './diagnostics/Step2Configure';
 import Step3Review from './diagnostics/Step3Review';
 import Step4Collect from './diagnostics/Step4Collect';
+import { EMPTY_CUSTOM_RANGE, sinceIso, untilIso } from './diagnostics/timeRange';
+import { DEFAULT_PROM_SINCE } from './diagnostics/prometheus';
+import { DEFAULT_AXONE_PARAMS, toAxoneQuery } from './diagnostics/axoneParams';
+import { NETSHOOT_DEFAULT_SCOPE } from './diagnostics/netshootSettings';
 
 // # GEHealthcare-team1
 // The color requrements:
@@ -40,22 +45,40 @@ const Diagnostics = () => {
   const [phase, setPhase] = useState('idle');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState(['container-logs']);
+  const [selected, setSelected] = useState([]);
 
   // UMF RTI capture settings (Step 2). Domain options come from the backend so they
   // stay in sync with the domains it accepts; the fallback mirrors its defaults.
   const [umfDomain, setUmfDomain] = useState(13);
   const [umfDuration, setUmfDuration] = useState('60');
   const [umfDomainOptions, setUmfDomainOptions] = useState(FALLBACK_UMF_DOMAINS);
-  const [tsharkDuration, setTsharkDuration] = useState('30');
+
+  // Netshoot capture duration (seconds).
+  const [netshootDuration, setNetshootDuration] = useState('30');
+  const [netshootScope, setNetshootScope] = useState(NETSHOOT_DEFAULT_SCOPE);
+  // Axone log export filters (Step 2): scope, device, time range, event category.
+  const [axoneParams, setAxoneParams] = useState(DEFAULT_AXONE_PARAMS);
+
+  // CMS snapshot time range.
+  const [cmsParams, setCmsParams] = useState(DEFAULT_CMS_PARAMS);
+  // Core dump filters (Step 2) and the node listing that previews them.
+  const [coreSinceHours, setCoreSinceHours] = useState('');
+  const [coreCustomRange, setCoreCustomRange] = useState(EMPTY_CUSTOM_RANGE);
+  // status: idle | loading | done | error
+  const [corePreview, setCorePreview] = useState({ status: 'idle', data: null, error: '' });
+  const corePreviewAbortRef = useRef(null);
+
+  // Prometheus time window (Step 2).
+  const [promSinceHours, setPromSinceHours] = useState(DEFAULT_PROM_SINCE);
+  const [promCustomRange, setPromCustomRange] = useState(EMPTY_CUSTOM_RANGE);
 
   // Collection (Step 4) state.
   const [collect, setCollect] = useState(null);
   const [collectError, setCollectError] = useState('');
+  const cancelRef = useRef(null);
   const [download, setDownload] = useState(null);
   const pollRef = useRef(null);
   const abortRef = useRef(null);
-  const downloadUrlRef = useRef(null);
 
   const isChecking = phase === 'checking';
   const info = STEP_INFO[step] || STEP_INFO[1];
@@ -90,9 +113,11 @@ const Diagnostics = () => {
     setCollectError('');
     setCollect(null);
     setDownload(null);
-    if (downloadUrlRef.current) {
-      URL.revokeObjectURL(downloadUrlRef.current);
-      downloadUrlRef.current = null;
+
+    // A cancel from the Back button may still be finishing on the server.
+    if (cancelRef.current) {
+      await cancelRef.current;
+      cancelRef.current = null;
     }
 
     // Attach to a run that's already in progress instead of starting a second.
@@ -109,20 +134,60 @@ const Diagnostics = () => {
       return;
     }
 
-    const controller = new AbortController();
-    abortRef.current = controller;
-
     const params = new URLSearchParams();
     selected.forEach((serviceId) => params.append('services', serviceId));
+    if (selected.includes('axone-logs')) {
+      // Re-validate right before sending; the backend validates again too.
+      try {
+        toAxoneQuery(axoneParams).forEach((value, key) => params.set(key, value));
+      } catch (e) {
+        setCollectError(e.message);
+        return;
+      }
+    }
+    if (selected.includes('cms')) {
+      try {
+        toCmsQuery(cmsParams).forEach((value, key) => {
+          params.set(key, value);
+        });
+      } catch (e) {
+        setCollectError(e.message);
+        return;
+      }
+    }
     if (selected.includes('umf-rti')) {
       params.set('umf_domain_id', String(umfDomain));
       params.set('umf_duration_seconds', String(umfDuration).trim());
     }
-    if (selected.includes('wireshark-tshark')) {
-      params.set('tshark_duration_seconds', String(tsharkDuration).trim());
+    if (selected.includes('netshoot')) {
+      params.set(
+        'netshoot_duration_seconds',
+        String(netshootDuration).trim()
+      );
+      params.set('netshoot_scope', netshootScope);
+    }
+    if (selected.includes('core-dumps')) {
+      const since = sinceIso(coreSinceHours, Date.now(), coreCustomRange);
+      if (since) params.set('core_since', since);
+      const until = untilIso(coreSinceHours, coreCustomRange);
+      if (until) params.set('core_until', until);
+    }
+    if (selected.includes('prometheus')) {
+      const since = sinceIso(promSinceHours, Date.now(), promCustomRange);
+      if (since) params.set('prom_since', since);
+      const until = untilIso(promSinceHours, promCustomRange);
+      if (until) params.set('prom_until', until);
     }
 
-    fetch(`/api/logs/zip?${params.toString()}`, { signal: controller.signal })
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    // The backend builds the package on its disk and answers with a link to it, so
+    // the browser downloads it like any file (straight to disk, any size).
+    fetch(`/api/logs/packages?${params.toString()}`, {
+      method: 'POST',
+      signal: controller.signal,
+    })
       .then(async (res) => {
         if (!res.ok) {
           let detail = `Collection failed (${res.status}).`;
@@ -134,17 +199,17 @@ const Diagnostics = () => {
           }
           throw new Error(detail);
         }
-        const filename =
-          parseFilename(res.headers.get('Content-Disposition')) || 'iomt_diagnostics.zip';
-        const blob = await res.blob();
-        return { blob, filename };
+        return res.json();
       })
-      .then(({ blob, filename }) => {
+      .then((pkg) => {
         stopPolling();
         pollProgress();
-        const url = URL.createObjectURL(blob);
-        downloadUrlRef.current = url;
-        setDownload({ url, filename });
+        setDownload({
+          id: pkg.id,
+          url: pkg.url,
+          filename: pkg.filename,
+          sizeBytes: pkg.size_bytes,
+        });
       })
       .catch((e) => {
         if (e.name === 'AbortError') return;
@@ -154,6 +219,37 @@ const Diagnostics = () => {
 
     startPolling();
   };
+
+  // GET a node listing (core files, TSDB blocks) into one of the preview states.
+  const loadPreview = (url, abortRef, setPreview) => {
+    if (abortRef.current) abortRef.current.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setPreview((prev) => ({ ...prev, status: 'loading', error: '' }));
+    fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          let detail = `Request failed (${res.status})`;
+          try {
+            const body = await res.json();
+            if (body?.detail) detail = formatErrorDetail(body.detail);
+          } catch {
+            /* non-JSON error body */
+          }
+          throw new Error(detail);
+        }
+        return res.json();
+      })
+      .then((data) => {
+        setPreview({ status: 'done', data, error: '' });
+      })
+      .catch((e) => {
+        if (e.name === 'AbortError') return;
+        setPreview((prev) => ({ ...prev, status: 'error', error: e.message }));
+      });
+  };
+
+  const loadCorePreview = () => loadPreview('/api/core-dumps', corePreviewAbortRef, setCorePreview);
 
   // Load the UMF RTI domain options once.
   useEffect(() => {
@@ -174,11 +270,15 @@ const Diagnostics = () => {
     return () => {
       stopPolling();
       if (abortRef.current) abortRef.current.abort();
-      if (downloadUrlRef.current) URL.revokeObjectURL(downloadUrlRef.current);
+      if (corePreviewAbortRef.current) corePreviewAbortRef.current.abort();
     };
   }, []);
 
   const toggleService = (id) => {
+    // Scan the node the first time Core Dumps is selected.
+    if (id === 'core-dumps' && !selected.includes(id) && corePreview.status === 'idle') {
+      loadCorePreview();
+    }
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((serviceId) => serviceId !== id) : [...prev, id],
     );
@@ -232,6 +332,32 @@ const Diagnostics = () => {
     }
   };
 
+  // Back from the Collect step: leave right away and stop the run in the background
+  // (server-side too, so its collector pods get cleaned up). startCollection waits for
+  // that to finish before starting a new run, so it never attaches to the old one.
+  const handleBackFromCollect = () => {
+    stopPolling();
+    if (abortRef.current) abortRef.current.abort();
+    abortRef.current = null;
+    cancelRef.current = (async () => {
+      try {
+        // Each call returns once the server is idle, or after ~30 s if it is stuck in a
+        // long cluster call; keep asking until it is really idle.
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const res = await fetch('/api/logs/cancel', { method: 'POST' });
+          const body = res.ok ? await res.json() : null;
+          if (!body || !body.running) break;
+        }
+      } catch {
+        /* best effort */
+      }
+    })();
+    setCollect(null);
+    setCollectError('');
+    setDownload(null);
+    setStep(3);
+  };
+
   const handleBackToConnect = () => {
     setStep(1);
     resetCheck();
@@ -254,59 +380,82 @@ const Diagnostics = () => {
       </ol>
 
       <div className="step-panel" key={step}>
-      {step === 1 && (
-        <Step1Connect
-          host={host}
-          setHost={setHost}
-          phase={phase}
-          result={result}
-          error={error}
-          isChecking={isChecking}
-          onCheck={handleCheck}
-        />
-      )}
+        {step === 1 && (
+          <Step1Connect
+            host={host}
+            setHost={setHost}
+            phase={phase}
+            result={result}
+            error={error}
+            isChecking={isChecking}
+            onCheck={handleCheck}
+          />
+        )}
 
-      {step === 2 && (
-        <Step2Configure
-          selected={selected}
-          onToggleService={toggleService}
-          umfDomain={umfDomain}
-          setUmfDomain={setUmfDomain}
-          umfDuration={umfDuration}
-          setUmfDuration={setUmfDuration}
-          tsharkDuration={tsharkDuration}
-          setTsharkDuration={setTsharkDuration}
-          umfDomainOptions={umfDomainOptions}
-          onBack={handleBackToConnect}
-          onContinue={() => setStep(3)}
-        />
-      )}
+        {step === 2 && (
+          <Step2Configure
+            selected={selected}
+            onToggleService={toggleService}
+            umfDomain={umfDomain}
+            setUmfDomain={setUmfDomain}
+            umfDuration={umfDuration}
+            setUmfDuration={setUmfDuration}
+            umfDomainOptions={umfDomainOptions}
+            netshootDuration={netshootDuration}
+            setNetshootDuration={setNetshootDuration}
+            netshootScope={netshootScope}
+            setNetshootScope={setNetshootScope}
+            axoneParams={axoneParams}
+            setAxoneParams={setAxoneParams}
+            cmsParams={cmsParams}
+            setCmsParams={setCmsParams}
+            coreSinceHours={coreSinceHours}
+            setCoreSinceHours={setCoreSinceHours}
+            coreCustomRange={coreCustomRange}
+            setCoreCustomRange={setCoreCustomRange}
+            promSinceHours={promSinceHours}
+            setPromSinceHours={setPromSinceHours}
+            promCustomRange={promCustomRange}
+            setPromCustomRange={setPromCustomRange}
+            onBack={handleBackToConnect}
+            onContinue={() => setStep(3)}
+          />
+        )}
 
-      {step === 3 && (
-        <Step3Review
-          result={result}
-          selectedServices={selectedServices}
-          umfDomain={umfDomain}
-          umfDuration={umfDuration}
-          tsharkDuration={tsharkDuration}
-          onEditConnection={() => setStep(1)}
-          onEditServices={() => setStep(2)}
-          onBack={() => setStep(2)}
-          onStart={() => {
-            setStep(4);
-            startCollection();
-          }}
-        />
-      )}
+        {step === 3 && (
+          <Step3Review
+            result={result}
+            selectedServices={selectedServices}
+            umfDomain={umfDomain}
+            umfDuration={umfDuration}
+            netshootDuration={netshootDuration}
+            netshootScope={netshootScope}
+            axoneParams={axoneParams}
+            cmsParams={cmsParams}
+            coreFilters={{
+              sinceHours: coreSinceHours,
+              customRange: coreCustomRange,
+            }}
+            corePreview={corePreview}
+            promFilters={{ sinceHours: promSinceHours, customRange: promCustomRange }}
+            onEditConnection={() => setStep(1)}
+            onEditServices={() => setStep(2)}
+            onBack={() => setStep(2)}
+            onStart={() => {
+              setStep(4);
+              startCollection();
+            }}
+          />
+        )}
 
-      {step === 4 && (
-        <Step4Collect
-          collect={collect}
-          collectError={collectError}
-          download={download}
-          onBack={() => setStep(3)}
-        />
-      )}
+        {step === 4 && (
+          <Step4Collect
+            collect={collect}
+            collectError={collectError}
+            download={download}
+            onBack={handleBackFromCollect}
+          />
+        )}
       </div>
     </div>
   );

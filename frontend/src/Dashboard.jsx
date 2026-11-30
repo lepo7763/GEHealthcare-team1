@@ -3,8 +3,9 @@ import './Dashboard.css';
 
 import Overview from './pages/Overview';
 import Diagnostics from './pages/Diagnostics';
-import AxoneLogs from './pages/AxoneLogs';
 import DiagnosticPackages from './pages/DiagnosticPackages';
+import LogAnalysis from './pages/LogAnalysis';
+import PrivacyScan from './pages/PrivacyScan';
 import AuditLog from './pages/AuditLog';
 import Settings from './pages/Settings';
 import Help from './pages/Help';
@@ -34,17 +35,6 @@ const NAV_ITEMS = [
     ),
   },
   {
-    id: 'axone_logs',
-    label: 'Axone Logs',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <path d="M12 12v6m-3-3 3 3 3-3"></path>
-      </svg>
-    ),
-  },
-  {
     id: 'diagnostic_packages',
     label: 'Diagnostic Packages',
     icon: (
@@ -53,6 +43,26 @@ const NAV_ITEMS = [
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
         <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
         <line x1="12" y1="22.08" x2="12" y2="12"></line>
+      </svg>
+    ),
+  },
+  {
+    id: 'log_analysis',
+    label: 'Log Analysis',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <line x1="18" y1="20" x2="18" y2="10"></line>
+        <line x1="12" y1="20" x2="12" y2="4"></line>
+        <line x1="6" y1="20" x2="6" y2="14"></line>
+      </svg>
+    ),
+  },
+  {
+    id: 'privacy_scan',
+    label: 'Privacy Scan',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
       </svg>
     ),
   },
@@ -111,10 +121,12 @@ const Dashboard = ({ user, onSignOut }) => {
         return <Overview onNavigate={setActiveTab} />;
       case 'diagnostics':
         return <Diagnostics onNavigate={setActiveTab} />;
-      case 'axone_logs':
-        return <AxoneLogs />;
       case 'diagnostic_packages':
         return <DiagnosticPackages />;
+      case 'log_analysis':
+        return <LogAnalysis />;
+      case 'privacy_scan':
+        return <PrivacyScan />;
       case 'audit_log':
         return <AuditLog />;
       case 'settings':
@@ -141,15 +153,15 @@ const Dashboard = ({ user, onSignOut }) => {
         aria-label="Application Navigation"
       >
         <div className="eds-drawer-header">
-          <div className="eds-drawer-brand">
-            <div className="eds-brand-logo-circle" aria-label="GE Logo">GE</div>
-            {!isDrawerCollapsed && (
+          {!isDrawerCollapsed && (
+            <div className="eds-drawer-brand">
+              <div className="eds-brand-logo-circle" aria-label="GE Logo">GE</div>
               <div className="eds-brand-text-group">
                 <span className="eds-brand-title">IoMT Analysis Tool</span>
                 <span className="eds-brand-tag">Workstation Portal</span>
               </div>
-            )}
-          </div>
+            </div>
+          )}
           <button
             className="eds-drawer-toggle-btn"
             onClick={() => setIsDrawerCollapsed(!isDrawerCollapsed)}
@@ -185,17 +197,17 @@ const Dashboard = ({ user, onSignOut }) => {
         </nav>
 
         <div className="eds-drawer-footer">
-          <div className="eds-user-profile">
-            <div className="eds-user-avatar" title={`User ID: ${user?.id || '12345'}`}>
-              {user?.id ? user.id.slice(0, 2).toUpperCase() : '12'}
-            </div>
-            {!isDrawerCollapsed && (
+          {!isDrawerCollapsed && (
+            <div className="eds-user-profile">
+              <div className="eds-user-avatar" title={`User ID: ${user?.id || '12345'}`}>
+                {user?.id ? user.id.slice(0, 2).toUpperCase() : '12'}
+              </div>
               <div className="eds-user-meta">
                 <span className="eds-user-name">User #{user?.id || '12345'}</span>
                 <span className="eds-user-role">Specialist</span>
               </div>
-            )}
-          </div>
+            </div>
+          )}
           <button
             className="eds-btn-signout"
             onClick={onSignOut}
@@ -218,10 +230,6 @@ const Dashboard = ({ user, onSignOut }) => {
             <h1 className="eds-topbar-title">{currentItem.label}</h1>
           </div>
           <div className="eds-topbar-right">
-            <div className="eds-status-pill">
-              <span className="eds-status-indicator-dot" aria-hidden="true"></span>
-              <span>Cluster: <strong>HOSP-US-EAST-01</strong> • TLS 1.3 Active</span>
-            </div>
             <div className="eds-topbar-corner-actions" aria-label="Utility navigation">
               {CORNER_ITEMS.map((item) => {
                 const isActive = item.id === 'settings' ? isSettingsOpen : activeTab === item.id;
