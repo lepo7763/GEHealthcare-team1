@@ -20,6 +20,7 @@ from kubernetes import client
 
 from .config import UmfRtiConfig
 from .schemas import UmfRtiCaptureResult, UmfRtiParams
+from .stats import compute_monitor_stats
 
 
 class UmfRtiPrerequisiteError(Exception):
@@ -681,6 +682,16 @@ def write_artifacts(
                     continue
                 arcname = f"umf_rti/json/{_safe_filename(topic)}.json"
                 zf.writestr(arcname, json.dumps(samples, indent=2))
+                added.append(arcname)
+
+            # Monitor-style throughput / latency / counters, derived from the samples.
+            try:
+                stats = compute_monitor_stats(db_path, result.duration_seconds)
+            except sqlite3.Error:
+                stats = None
+            if stats is not None:
+                arcname = "umf_rti/monitor_stats.json"
+                zf.writestr(arcname, json.dumps(stats, indent=2))
                 added.append(arcname)
 
     summary_name = "umf_rti/summary.json"
