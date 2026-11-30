@@ -112,7 +112,12 @@ const TimeRangeSettings = ({
 
       {isCustom && (
         <>
-          <RangeCalendar start={customRange.start} end={customRange.end} onChange={patch} />
+          <RangeCalendar
+            start={customRange.start}
+            end={customRange.end}
+            // Picking today as the end date ticks "Current time" by default.
+            onChange={(dates) => patch({ ...dates, endNow: dates.end === dateKey() })}
+          />
           {!bothDates && (
             <small>
               {customRange.start ? 'Now click the end date.' : 'Click the start date, then the end date.'}
