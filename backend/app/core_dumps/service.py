@@ -209,6 +209,7 @@ def collect_core_dumps_into(
         )
         return
 
+    tracker.complete_service(CORE_DUMPS_SERVICE_ID)
     failed = sum(1 for r in summary.collected if r.status == "error")
     manifest.services.append(
         CollectedService(
