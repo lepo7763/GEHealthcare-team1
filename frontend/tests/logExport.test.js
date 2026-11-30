@@ -57,7 +57,7 @@ test('accepts the seven-day device limit, including a daylight saving transition
   assert.equal(params.get('axone_end_timestamp'), '2024-03-15T09:00:00.000');
 });
 
-test('accepts a full hour for all devices within the same clock hour', () => {
+test('accepts just under an hour for all devices within the same clock hour', () => {
   const params = buildAxoneLogParams({
     ...filters,
     scope: 'all',
@@ -78,8 +78,9 @@ for (const [name, changes, message] of [
   ['equal timestamps', { endTimestamp: filters.startTimestamp }, /after start/],
   ['reversed timestamps', { endTimestamp: '2024-01-15T08:59' }, /after start/],
   ['over seven days', { endTimestamp: '2024-01-22T09:00:00.001' }, /7 days/],
-  ['crossing an hour for all devices', { scope: 'all', endTimestamp: '2024-01-15T10:00' }, /same start and end hour/],
-  ['same hour on different days', { scope: 'all', endTimestamp: '2024-01-16T09:00' }, /1 hour/],
+  ['exactly one hour for all devices', { scope: 'all', endTimestamp: '2024-01-15T10:00' }, /less than 1 hour/],
+  ['crossing a clock hour for all devices', { scope: 'all', startTimestamp: '2024-01-15T09:30', endTimestamp: '2024-01-15T10:15' }, /same clock hour/],
+  ['same hour on different days', { scope: 'all', endTimestamp: '2024-01-16T09:00' }, /less than 1 hour/],
   ['named category', { eventCategory: 'Security' }, /whole-number/],
   ['fractional category', { eventCategory: '1.5' }, /whole-number/],
 ]) {
@@ -88,24 +89,37 @@ for (const [name, changes, message] of [
   });
 }
 
-// The Configure-step form stores a calendar date and a separate time string.
+// The Configure-step form stores the shared calendar's date range.
+const range = {
+  start: '2024-01-15',
+  end: '2024-01-15',
+  startTime: '09:00',
+  endTime: '09:45',
+  endNow: false,
+};
 const formValue = {
   scope: 'device',
   deviceuuid: filters.deviceuuid,
   eventCategory: '',
-  start: { date: new Date(2024, 0, 15), time: '9:00' },
-  end: { date: new Date(2024, 0, 15), time: '09:45:30.5' },
+  range,
 };
 
-test('builds the query from the date picker form value', () => {
+test('builds the query from the calendar form value', () => {
   const params = toAxoneQuery(formValue);
   assert.equal(params.get('axone_start_timestamp'), '2024-01-15T09:00:00.000');
-  assert.equal(params.get('axone_end_timestamp'), '2024-01-15T09:45:30.500');
+  assert.equal(params.get('axone_end_timestamp'), '2024-01-15T09:45:00.000');
+});
+
+test('"current time" end resolves to now, and future times are rejected', () => {
+  const now = new Date(2024, 0, 15, 9, 30, 15, 250).getTime();
+  const params = toAxoneQuery({ ...formValue, range: { ...range, endNow: true } }, now);
+  assert.equal(params.get('axone_end_timestamp'), '2024-01-15T09:30:15.250');
+  assert.throws(() => toAxoneQuery(formValue, now), /future/);
 });
 
 test('reports an incomplete form with a user-facing message', () => {
   assert.throws(
-    () => toAxoneQuery({ ...formValue, end: { date: undefined, time: '' } }),
+    () => toAxoneQuery({ ...formValue, range: { ...range, end: '' } }),
     /valid end/,
   );
 });
@@ -113,7 +127,7 @@ test('reports an incomplete form with a user-facing message', () => {
 test('summarizes the form for the Review step', () => {
   assert.equal(
     summarizeAxone(formValue),
-    `One device ${filters.deviceuuid} · Jan 15, 2024 09:00:00 → Jan 15, 2024 09:45:30 · All events · CSV`,
+    `One device ${filters.deviceuuid} · 2024-01-15 09:00 – 2024-01-15 09:45 · All events · CSV`,
   );
   assert.match(
     summarizeAxone({ ...formValue, scope: 'all', eventCategory: '4' }),

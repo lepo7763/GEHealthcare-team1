@@ -387,6 +387,17 @@ def test_no_cores_is_a_clean_success(progress):
     assert manifest.services[0].status == "done" and manifest.services[0].error is None
 
 
+@pytest.mark.parametrize("contents", [{}, {B: b"x" * (3 * 512 * 1024)}])
+def test_progress_is_done_before_the_whole_collection_finishes(progress, contents):
+    _collect(FakeSession(contents))
+    snapshot = tracker.snapshot()
+    service = snapshot["services"][0]
+    assert snapshot["status"] != "done"  # other services may still be running
+    assert service["status"] == "done"
+    assert service["completed"] == service["total"]
+    assert service["current"] is None
+
+
 # --- endpoints ----------------------------------------------------------------------
 
 api = TestClient(app)
