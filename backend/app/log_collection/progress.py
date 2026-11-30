@@ -203,6 +203,15 @@ class ProgressTracker:
                     service.errors += 1
                 service.error = message
 
+    def complete_service(self, service_id: str) -> None:
+        """Mark one service done while the rest of the collection keeps running."""
+        with self._lock:
+            service = _find_service(self._state, service_id)
+            if service:
+                service.status = "done"
+                service.completed = service.total
+                service.current = None
+
     def fail_service(self, service_id: str, message: str) -> None:
         with self._lock:
             service = _find_service(self._state, service_id)
