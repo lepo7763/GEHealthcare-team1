@@ -270,7 +270,7 @@ def _fake_stream_factory(tar_b64):
     return fake_stream
 
 
-def _router_pod(name="axone-router-7d9f8c6b5-x2k4q", ip="100.64.64.17", phase="Running"):
+def _router_pod(name="axone-router-1-884f95ddb-cbs5z", ip="100.64.64.17", phase="Running"):
     pod = _mock_pod(name=name, phase=phase)
     pod.status.pod_ip = ip
     return pod

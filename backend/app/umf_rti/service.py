@@ -269,9 +269,10 @@ def check_prerequisites(core: client.CoreV1Api, config: UmfRtiConfig) -> None:
 
 def _is_router_pod_name(name: str, prefix: str) -> bool:
     """True for the router's own pods: `<prefix>-0` (StatefulSet) or
-    `<prefix>-<hash>-<id>` (Deployment). Not other workloads that merely share the
+    `<prefix>[-<n>]-<hash>-<id>` (Deployment; the lab cluster runs
+    `axone-router-1-884f95ddb-cbs5z`). Not other workloads that merely share the
     prefix (e.g. `axone-router-coredump-...`)."""
-    suffix = r"(?:\d+|[a-z0-9]{6,10}-[a-z0-9]{5})"
+    suffix = r"(?:\d+|(?:\d+-)?[a-z0-9]{6,10}-[a-z0-9]{5})"
     return re.fullmatch(rf"{re.escape(prefix)}-{suffix}", name) is not None
 
 
