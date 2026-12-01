@@ -45,15 +45,9 @@ const PcapSummaryReport = ({ report }) => {
   const unavailable = captures.filter(
     (capture) => capture.tshark_summary && capture.tshark_summary.status !== 'available',
   );
-
-  const statusBadgeClass = captures.length === 0
-    ? 'badge-purple'
-    : unavailable.length > 0
-      ? 'badge-warning'
-      : 'badge-success';
-  const statusBadgeText = captures.length === 0
-    ? 'No captures'
-    : `${analyzed.length} of ${captures.length} summarized`;
+  const unavailableCapturesToShow = unavailable.filter(
+    (capture) => capture.pcap_status !== 'captured',
+  );
 
   return (
     <div className="page-stack pcap-summary" aria-labelledby="pcap-summary-title">
@@ -66,7 +60,6 @@ const PcapSummaryReport = ({ report }) => {
               and selected TCP and DNS indicators.
             </p>
           </div>
-          <span className={`badge ${statusBadgeClass}`}>{statusBadgeText}</span>
         </div>
       </section>
 
@@ -178,12 +171,12 @@ const PcapSummaryReport = ({ report }) => {
             </>
           )}
 
-          {unavailable.length > 0 && (
+          {unavailableCapturesToShow.length > 0 && (
             <details className="alert alert-warning pcap-summary-unavailable" role="status">
               <summary>No TShark summary is available for these captures</summary>
               <div>
                 <strong>Some PCAPs could not be summarized</strong>
-                {unavailable.map((capture) => (
+                {unavailableCapturesToShow.map((capture) => (
                   <span className="pcap-summary-message" key={`${capture.node}-${capture.pcap_file}`}>
                     {captureTarget(capture)}: {capture.tshark_summary.message || capture.tshark_summary.status}
                   </span>
