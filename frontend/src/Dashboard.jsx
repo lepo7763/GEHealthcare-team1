@@ -8,7 +8,6 @@ import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
 import AuditLog from './pages/AuditLog';
 import Settings from './pages/Settings';
-import Help from './pages/Help';
 
 const NAV_ITEMS = [
   {
@@ -83,17 +82,6 @@ const NAV_ITEMS = [
 
 const CORNER_ITEMS = [
   {
-    id: 'help',
-    label: 'Help',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10"></circle>
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-      </svg>
-    ),
-  },
-  {
     id: 'settings',
     label: 'Settings',
     icon: (
@@ -130,8 +118,6 @@ const Dashboard = ({ user, onSignOut }) => {
         return <AuditLog />;
       case 'settings':
         return <Settings />;
-      case 'help':
-        return <Help />;
       default:
         return <Overview />;
     }

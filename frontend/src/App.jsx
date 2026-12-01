@@ -3,10 +3,8 @@ import SignIn from './SignIn';
 import Dashboard from './Dashboard';
 import LockScreen from './LockScreen';
 import useIdleLock from './useIdleLock';
+import useSettings from './lib/useSettings';
 import { createPasswordVerifier, verifyPassword } from './lib/passwordVerifier';
-
-const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
-// const IDLE_TIMEOUT_MS = 5 * 1000;
 
 const AUTH_SESSION_KEY = 'iomt-analysis-auth-session';
 const LOCK_KEY = 'iomt-analysis-ui-locked';
@@ -91,6 +89,8 @@ function App() {
   const [currentUser, setCurrentUser] = useState(initialSession.user);
   const [isLocked, setIsLockedState] = useState(initialSession.locked);
 
+  const { lockMinutes } = useSettings();
+
   const setIsLocked = (locked) => {
     writeLocked(locked);
     setIsLockedState(locked);
@@ -103,7 +103,7 @@ function App() {
   };
 
   useIdleLock({
-    timeoutMs: IDLE_TIMEOUT_MS,
+    timeoutMs: lockMinutes * 60 * 1000,
     enabled: Boolean(currentUser) && !isLocked,
     // Without a verifier the lock screen could never check the password.
     onIdle: () => (readVerifier() ? setIsLocked(true) : handleSignOut()),
@@ -148,7 +148,12 @@ function App() {
             <Dashboard user={currentUser} onSignOut={handleSignOut} />
           </div>
           {isLocked && (
-            <LockScreen user={currentUser} onUnlock={handleUnlock} onSignOut={handleSignOut} />
+            <LockScreen
+              user={currentUser}
+              lockMinutes={lockMinutes}
+              onUnlock={handleUnlock}
+              onSignOut={handleSignOut}
+            />
           )}
         </>
       )}

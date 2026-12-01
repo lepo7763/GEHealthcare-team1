@@ -69,6 +69,17 @@ export const STEP_INFO = {
   },
 };
 
+// UMF RTI domains offered until the backend's list loads (mirrors its defaults).
+export const FALLBACK_UMF_DOMAINS = [
+  { domain: 13, label: 'Viewer — live vitals (viewpod)' },
+  { domain: 12, label: 'Source — from Hub (sourcepod)' },
+  { domain: 7, label: 'Logger' },
+];
+
+// Must match the backend's UmfRtiParams.umf_duration_seconds bounds.
+export const UMF_MIN_DURATION = 10;
+export const UMF_MAX_DURATION = 600;
+
 // Progress statuses that mean the backend is actively collecting.
 export const RUNNING_STATUSES = ['listing', 'collecting', 'packaging'];
 

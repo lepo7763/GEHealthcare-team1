@@ -2,15 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import './pages.css';
 
 import { DEFAULT_CMS_PARAMS, toCmsQuery } from './diagnostics/cmsParams';
-import { STEPS, STEP_INFO, SERVICES, RUNNING_STATUSES } from './diagnostics/constants';
+import {
+  STEPS,
+  STEP_INFO,
+  SERVICES,
+  RUNNING_STATUSES,
+  FALLBACK_UMF_DOMAINS,
+} from './diagnostics/constants';
+import { getSettings } from '../lib/settings';
 import Step1Connect from './diagnostics/Step1Connect';
 import Step2Configure from './diagnostics/Step2Configure';
 import Step3Review from './diagnostics/Step3Review';
 import Step4Collect from './diagnostics/Step4Collect';
 import { EMPTY_CUSTOM_RANGE, sinceIso, untilIso } from './diagnostics/timeRange';
-import { DEFAULT_PROM_SINCE } from './diagnostics/prometheus';
 import { DEFAULT_AXONE_PARAMS, toAxoneQuery } from './diagnostics/axoneParams';
-import { NETSHOOT_DEFAULT_SCOPE } from './diagnostics/netshootSettings';
 
 // # GEHealthcare-team1
 // The color requrements:
@@ -32,14 +37,10 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const FALLBACK_UMF_DOMAINS = [
-  { domain: 13, label: 'Viewer — live vitals (viewpod)' },
-  { domain: 12, label: 'Source — from Hub (sourcepod)' },
-  { domain: 7, label: 'Logger' },
-];
-
 const Diagnostics = () => {
-  const [host, setHost] = useState('192.168.0.3');
+  // Saved defaults from the Settings page, read when this page opens.
+  const [defaults] = useState(getSettings);
+  const [host, setHost] = useState(defaults.host);
   const [step, setStep] = useState(1);
   // idle -> checking -> done
   const [phase, setPhase] = useState('idle');
@@ -49,27 +50,27 @@ const Diagnostics = () => {
 
   // UMF RTI capture settings (Step 2). Domain options come from the backend so they
   // stay in sync with the domains it accepts; the fallback mirrors its defaults.
-  const [umfDomain, setUmfDomain] = useState(13);
-  const [umfDuration, setUmfDuration] = useState('60');
+  const [umfDomain, setUmfDomain] = useState(defaults.umfDomain);
+  const [umfDuration, setUmfDuration] = useState(defaults.umfDuration);
   const [umfDomainOptions, setUmfDomainOptions] = useState(FALLBACK_UMF_DOMAINS);
 
   // Netshoot capture duration (seconds).
-  const [netshootDuration, setNetshootDuration] = useState('30');
-  const [netshootScope, setNetshootScope] = useState(NETSHOOT_DEFAULT_SCOPE);
+  const [netshootDuration, setNetshootDuration] = useState(defaults.netshootDuration);
+  const [netshootScope, setNetshootScope] = useState(defaults.netshootScope);
   // Axone log export filters (Step 2): scope, device, time range, event category.
   const [axoneParams, setAxoneParams] = useState(DEFAULT_AXONE_PARAMS);
 
   // CMS snapshot time range.
   const [cmsParams, setCmsParams] = useState(DEFAULT_CMS_PARAMS);
   // Core dump filters (Step 2) and the node listing that previews them.
-  const [coreSinceHours, setCoreSinceHours] = useState('');
+  const [coreSinceHours, setCoreSinceHours] = useState(defaults.coreSince);
   const [coreCustomRange, setCoreCustomRange] = useState(EMPTY_CUSTOM_RANGE);
   // status: idle | loading | done | error
   const [corePreview, setCorePreview] = useState({ status: 'idle', data: null, error: '' });
   const corePreviewAbortRef = useRef(null);
 
   // Prometheus time window (Step 2).
-  const [promSinceHours, setPromSinceHours] = useState(DEFAULT_PROM_SINCE);
+  const [promSinceHours, setPromSinceHours] = useState(defaults.promSince);
   const [promCustomRange, setPromCustomRange] = useState(EMPTY_CUSTOM_RANGE);
 
   // Collection (Step 4) state.
