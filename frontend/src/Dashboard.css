@@ -2,8 +2,10 @@
 
 .eds-workstation-layout {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   width: 100%;
+  overflow: hidden;
   font-family: var(--eds-font-family);
   background-color: var(--eds-color-gray-50);
   color: var(--eds-color-gray-900);
@@ -15,6 +17,7 @@
 
 .eds-nav-drawer {
   width: 260px;
+  height: 100%;
   background: linear-gradient(180deg, var(--eds-color-purple) 0%, var(--eds-color-purple-active) 100%);
   color: var(--eds-color-white);
   display: flex;
@@ -40,6 +43,7 @@
 /* DRAWER HEADER */
 .eds-drawer-header {
   height: 60px;
+  flex-shrink: 0;
   padding: 0 12px;
   display: flex;
   align-items: center;
@@ -113,6 +117,7 @@
 /* DRAWER NAVIGATION LIST */
 .eds-drawer-nav {
   flex: 1;
+  min-height: 0;
   padding: 12px 8px;
   display: flex;
   flex-direction: column;
@@ -176,6 +181,7 @@
 
 /* DRAWER FOOTER / USER DETAILS */
 .eds-drawer-footer {
+  flex-shrink: 0;
   padding: 12px;
   border-top: 1px solid rgba(228, 228, 228, 0.2);
   display: flex;
@@ -251,9 +257,11 @@
 
 .eds-main-workspace {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
   overflow-y: auto;
   background-color: var(--eds-color-gray-50);
 }
@@ -261,6 +269,7 @@
 /* EDS APPLICATION TOPBAR (56px) */
 .eds-topbar {
   height: 56px;
+  flex-shrink: 0;
   background: var(--eds-color-white);
   border-bottom: 1px solid var(--eds-color-gray-100);
   display: flex;
