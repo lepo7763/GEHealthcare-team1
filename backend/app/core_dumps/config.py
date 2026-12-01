@@ -22,6 +22,13 @@ class CoreDumpConfig:
     host_dir: str = "/var/log/files"
     # Where host_dir is mounted (read-only) inside the collector pod.
     mount_path: str = "/host-cores"
+    # The host's crash directory (kdump, apport, ...), collected in full.
+    crash_host_dir: str = "/var/crash"
+    crash_mount_path: str = "/host-crash"
+    # Collected from every running application container that has it.
+    container_dir: str = "/var/corefiles"
+    # Ceiling on checking one container for container_dir and listing it.
+    container_probe_timeout_seconds: int = 30
     # Optional: pin the Job to a node. The backend's service account cannot
     # list Nodes, so on a multi-node cluster this must be set explicitly.
     # TODO(multi-node): one Job per node.
@@ -49,6 +56,7 @@ def get_core_dump_config() -> CoreDumpConfig:
         namespace=os.environ.get("CORE_DUMP_NAMESPACE", "iomt-integration"),
         image=os.environ.get("CORE_DUMP_IMAGE", _DEFAULT_IMAGE),
         host_dir=os.environ.get("CORE_DUMP_HOST_DIR", "/var/log/files"),
+        crash_host_dir=os.environ.get("CORE_DUMP_CRASH_DIR", "/var/crash"),
         node_name=os.environ.get("CORE_DUMP_NODE_NAME") or None,
         job_deadline_seconds=_env_int(
             "CORE_DUMP_JOB_DEADLINE_SECONDS", defaults.job_deadline_seconds

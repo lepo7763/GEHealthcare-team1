@@ -34,7 +34,7 @@ export const SERVICES = [
     id: 'core-dumps',
     name: 'Core Dumps',
     description:
-      'Crash core files from the platform node, verified by checksum. Cores can contain process memory.',
+      'All of the node’s /var/crash, node core files, and each container’s /var/corefiles, verified by checksum. Dumps can contain process memory.',
   },
   {
     id: 'firewall',

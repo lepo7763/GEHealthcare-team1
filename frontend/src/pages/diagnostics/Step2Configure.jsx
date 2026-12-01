@@ -224,7 +224,7 @@ const Step2Configure = ({
       fields: (
         <TimeRangeSettings
           label="Dumped since"
-          hint="Based on the crash time recorded in each core's filename."
+          hint="“Any time” collects everything. Otherwise filters on the crash time in each core's filename, or the file's modified time."
           options={CORE_SINCE_OPTIONS}
           sinceHours={coreSinceHours}
           setSinceHours={setCoreSinceHours}

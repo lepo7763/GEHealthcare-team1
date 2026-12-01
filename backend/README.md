@@ -10,7 +10,8 @@ FastAPI service for the IoMT Analysis Tool. It currently exposes:
 - `GET /api/logs/demo.zip` — simulated package for UI development.
 - `GET /api/logs/export` — standalone Axone system log export in CSV or JSON.
 - `GET /api/umf-rti/domains` — DDS domain options for the UMF RTI capture.
-- `GET /api/core-dumps` — core files on the node, without downloading them.
+- `GET /api/core-dumps` — core/crash dump files on the node and in containers,
+  without downloading them.
 - `GET /api/firewall` — current node firewall snapshot and report.
 - `POST /api/analysis/zip` and `POST /api/analysis/privacy` — error summary and
   PHI/PII scan of a collected package.
@@ -58,6 +59,32 @@ cluster.
 and returned a zip with `manifest.json` and `logs/<namespace>/<pod>/<container>.log`.
 That behavior is preserved. `include_previous=true` also fetches the previous
 instance log for containers whose restart count is greater than zero.
+
+## Core and crash dump collection
+
+The `core-dumps` service collects from three places. Its optional time filter
+defaults to "any time", which collects everything.
+
+| Source | Location in the package |
+|---|---|
+| Node `/var/crash` (every file, recursively) | `core-dumps/var-crash/...` |
+| Node `/var/log/files` (`core.*` and coredump PVC folders) | `core-dumps/var-log-files/...` |
+| `/var/corefiles` in each running application container | `core-dumps/containers/<namespace>/<pod>/<container>/...` |
+
+`core-dumps/core_dumps.json` records each file's origin and checksum, and what
+happened with each container. These are not collected:
+
+- Containers that aren't running (`not_running`), since they can't be exec'd
+  into.
+- Containers without a shell (`no_shell`), such as distroless images. The
+  container also needs `find`, `stat`, `sha256sum` and `cat`.
+- Symlinks, which are listed in the summary and never followed.
+
+The node files need no extra permissions beyond the collector Job. Container
+files need `pods/exec` in every namespace:
+`kubectl apply -f kubernetes/core-dump-rbac.yaml` (read the note in that file
+first). The collector Job creates an empty `/var/crash` on a node that doesn't
+have one. Set `CORE_DUMP_CRASH_DIR` if the crash directory is elsewhere.
 
 ## Directory Structure
 

@@ -1,0 +1,33 @@
+# Lets the backend collect /var/corefiles from application containers: it lists
+# pods in every namespace and execs into each running container.
+#
+# NOTE: pods/exec cannot be limited to one command or directory. This grants the
+# backend's service account the ability to run commands in any container in the
+# cluster, so get it approved before applying it outside the dev sandbox.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: iomt-core-dump-container-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+
+  # The Python client execs with GET; newer API servers also require "create".
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: iomt-core-dump-container-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: iomt-network-backend
+    namespace: iomt-integration
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: iomt-core-dump-container-reader

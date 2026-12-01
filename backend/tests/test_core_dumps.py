@@ -20,10 +20,14 @@ from app.core_dumps.collector import (
     build_collector_job,
 )
 from app.core_dumps.config import CoreDumpConfig
+from app.core_dumps.containers import ContainerFindings, ContainerSource
 from app.core_dumps.parsing import (
+    CONTAINER_SOURCE,
+    CRASH_SOURCE,
     is_safe_relative_path,
     parse_core_file,
     parse_listing,
+    parse_tree,
     select_files,
 )
 from app.core_dumps.schemas import CoreDumpParams, HostCoreConfig
@@ -85,6 +89,8 @@ def test_pvc_file_source():
     [
         ("core.a", True),
         ("pvc-x/core.a", True),
+        ("..hidden", True),
+        ("..", False),
         ("/etc/shadow", False),
         ("../etc/shadow", False),
         ("pvc-x/../../etc/shadow", False),
@@ -172,8 +178,11 @@ def test_job_is_locked_down():
     assert job.spec.active_deadline_seconds == config.job_deadline_seconds
     assert job.spec.ttl_seconds_after_finished and job.spec.backoff_limit == 0
     assert pod.node_name == "node-1" and pod.automount_service_account_token is False
-    assert pod.volumes[0].host_path.path == "/var/log/files"
-    assert c.volume_mounts[0].read_only is True
+    assert [v.host_path.path for v in pod.volumes] == ["/var/log/files", "/var/crash"]
+    # A node without /var/crash must not keep the pod from starting.
+    assert pod.volumes[1].host_path.type == "DirectoryOrCreate"
+    assert [m.mount_path for m in c.volume_mounts] == ["/host-cores", "/host-crash"]
+    assert all(m.read_only for m in c.volume_mounts)
     sc = c.security_context
     assert sc.privileged is None and sc.allow_privilege_escalation is False
     assert sc.read_only_root_filesystem is True
@@ -281,8 +290,9 @@ def test_session_fails_fast_on_image_pull_and_deletes_job():
 class FakeSession:
     """Stands in for CollectorSession: serves files from a dict."""
 
-    def __init__(self, contents, corrupt=(), fail_enter=None):
+    def __init__(self, contents, corrupt=(), fail_enter=None, crash=None):
         self.contents = contents
+        self.crash = crash or {}
         self.corrupt = set(corrupt)
         self.fail_enter = fail_enter
         self.pod_name = "core-dump-collector-x-abc"
@@ -304,12 +314,19 @@ class FakeSession:
         lines = [f"F {len(d)} {T0} {p}" for p, d in self.contents.items()]
         return parse_listing("\n".join(lines) + "\nP |handler\nL 1\n")
 
-    def remote_sha256(self, path):
-        return hashlib.sha256(self.contents[path]).hexdigest()
+    def list_crash_files(self):
+        lines = [f"F {len(d)} {T0} ./{p}" for p, d in self.crash.items()]
+        return parse_tree("\n".join(lines), CRASH_SOURCE)
 
-    def fetch(self, path, sink, on_bytes=None):
-        data = self.contents[path]
-        if path in self.corrupt:
+    def _data(self, f):
+        return (self.crash if f.source == CRASH_SOURCE else self.contents)[f.path]
+
+    def remote_sha256(self, f):
+        return hashlib.sha256(self._data(f)).hexdigest()
+
+    def fetch_file(self, f, sink, on_bytes=None):
+        data = self._data(f)
+        if f.path in self.corrupt:
             data = data[:-1] + b"!"
         sink.write(data)
         if on_bytes:
@@ -324,13 +341,57 @@ def progress():
     tracker.reset()
 
 
-def _collect(session, params=None):
+class FakeContainers:
+    """Stands in for ContainerSource: {(namespace, pod, container): {path: data}}."""
+
+    def __init__(self, contents=None, fail_scan=None):
+        self.contents = contents or {}
+        self.fail_scan = fail_scan
+
+    def __call__(self, core, config):
+        return self
+
+    def scan(self, on_container=None):
+        if self.fail_scan:
+            raise self.fail_scan
+        findings = ContainerFindings()
+        for (namespace, pod, container), files in self.contents.items():
+            for path, data in files.items():
+                f = parse_core_file(path, len(data), T0)
+                findings.files.append(
+                    f.model_copy(
+                        update={
+                            "source": CONTAINER_SOURCE,
+                            "namespace": namespace,
+                            "pod": pod,
+                            "container": container,
+                        }
+                    )
+                )
+        return findings
+
+    def _data(self, f):
+        return self.contents[(f.namespace, f.pod, f.container)][f.path]
+
+    def remote_sha256(self, f):
+        return hashlib.sha256(self._data(f)).hexdigest()
+
+    def fetch_file(self, f, sink, on_bytes=None):
+        data = self._data(f)
+        sink.write(data)
+        if on_bytes:
+            on_bytes(len(data))
+        return hashlib.sha256(data).hexdigest(), len(data)
+
+
+def _collect(session, params=None, containers=None):
     buf = io.BytesIO()
     manifest = LogCollectionManifest(timestamp_utc="t", total_logs_collected=0)
     with zipfile.ZipFile(buf, "w") as zf:
         collect_core_dumps_into(
             zf, manifest, MagicMock(), MagicMock(), params or CoreDumpParams(),
             session_factory=session,
+            container_factory=containers or FakeContainers(),
         )
     buf.seek(0)
     return zipfile.ZipFile(buf), manifest
@@ -343,9 +404,9 @@ B = "core.b.pid2.sig6.usr0.grp0.time200"
 def test_collects_files_verified_and_stored(progress):
     session = FakeSession({A: b"\x1f\x8b gz bytes", B: b"raw core"})
     zf, manifest = _collect(session)
-    assert zf.read(f"core-dumps/{A}") == b"\x1f\x8b gz bytes"
-    assert zf.getinfo(f"core-dumps/{A}").compress_type == zipfile.ZIP_STORED
-    assert zf.getinfo(f"core-dumps/{B}").compress_type == zipfile.ZIP_DEFLATED
+    assert zf.read(f"core-dumps/var-log-files/{A}") == b"\x1f\x8b gz bytes"
+    assert zf.getinfo(f"core-dumps/var-log-files/{A}").compress_type == zipfile.ZIP_STORED
+    assert zf.getinfo(f"core-dumps/var-log-files/{B}").compress_type == zipfile.ZIP_DEFLATED
     summary = json.loads(zf.read(SUMMARY_PATH))
     assert summary["available_count"] == 2 and summary["host_config"]["core_pipe_limit"] == "1"
     assert {r["status"] for r in summary["collected"]} == {"collected"}
@@ -357,8 +418,8 @@ def test_collects_files_verified_and_stored(progress):
 def test_checksum_mismatch_skips_file_but_keeps_others(progress):
     session = FakeSession({A: b"aaaa", B: b"bbbb"}, corrupt={A})
     zf, manifest = _collect(session)
-    assert f"core-dumps/{A}" not in zf.namelist()
-    assert zf.read(f"core-dumps/{B}") == b"bbbb"
+    assert f"core-dumps/var-log-files/{A}" not in zf.namelist()
+    assert zf.read(f"core-dumps/var-log-files/{B}") == b"bbbb"
     summary = json.loads(zf.read(SUMMARY_PATH))
     bad = next(r for r in summary["collected"] if r["file"]["path"] == A)
     assert bad["status"] == "error" and "Checksum mismatch" in bad["error"]
@@ -369,7 +430,7 @@ def test_checksum_mismatch_skips_file_but_keeps_others(progress):
 
 def test_filters_reach_the_package(progress):
     zf, _ = _collect(FakeSession({A: b"a", B: b"b"}), CoreDumpParams(processes=["b"]))
-    assert [n for n in zf.namelist() if n != SUMMARY_PATH] == [f"core-dumps/{B}"]
+    assert [n for n in zf.namelist() if n != SUMMARY_PATH] == [f"core-dumps/var-log-files/{B}"]
 
 
 def test_collector_failure_is_recorded_not_raised(progress):
@@ -396,6 +457,134 @@ def test_progress_is_done_before_the_whole_collection_finishes(progress, content
     assert service["status"] == "done"
     assert service["completed"] == service["total"]
     assert service["current"] is None
+
+
+# --- /var/crash and per-container /var/corefiles ------------------------------------
+
+
+def test_whole_crash_directory_is_collected_keeping_its_layout(progress):
+    crash = {
+        "202611120000/vmcore": b"kernel",
+        "202611120000/dmesg.txt": b"log",
+        ".hidden": b"h",
+        "_usr_bin_app.1000.crash": b"apport",
+    }
+    zf, manifest = _collect(FakeSession({}, crash=crash))
+    for path, data in crash.items():
+        assert zf.read(f"core-dumps/var-crash/{path}") == data
+    assert manifest.services[0].status == "done" and manifest.errors == []
+
+
+def test_container_cores_are_kept_under_their_pod_and_container(progress):
+    containers = FakeContainers(
+        {
+            ("compute", "api-0", "app"): {"core.1": b"from app"},
+            ("compute", "api-0", "sidecar"): {"core.1": b"from sidecar"},
+            ("pm", "router-0", "app"): {"nested/core.1": b"from router"},
+        }
+    )
+    zf, _ = _collect(FakeSession({}), containers=containers)
+    base = "core-dumps/containers"
+    assert zf.read(f"{base}/compute/api-0/app/core.1") == b"from app"
+    assert zf.read(f"{base}/compute/api-0/sidecar/core.1") == b"from sidecar"
+    assert zf.read(f"{base}/pm/router-0/app/nested/core.1") == b"from router"
+    summary = json.loads(zf.read(SUMMARY_PATH))
+    assert summary["available_count"] == 3
+    assert {(r["file"]["pod"], r["file"]["container"]) for r in summary["collected"]} == {
+        ("api-0", "app"), ("api-0", "sidecar"), ("router-0", "app")
+    }
+
+
+def test_node_failure_still_collects_container_cores(progress):
+    session = FakeSession({}, fail_enter=CoreDumpCollectionError("quota exceeded"))
+    containers = FakeContainers({("ns", "p", "c"): {"core.1": b"x"}})
+    zf, manifest = _collect(session, containers=containers)
+    assert zf.read("core-dumps/containers/ns/p/c/core.1") == b"x"
+    assert manifest.services[0].status == "error"
+    assert manifest.services[0].error == "quota exceeded"
+
+
+def test_container_scan_failure_still_collects_node_dumps(progress):
+    containers = FakeContainers(fail_scan=CoreDumpCollectionError("Could not list pods"))
+    zf, manifest = _collect(FakeSession({}, crash={"c": b"x"}), containers=containers)
+    assert zf.read("core-dumps/var-crash/c") == b"x"
+    assert manifest.services[0].status == "error"
+    assert "Could not list pods" in manifest.services[0].error
+
+
+def test_parse_tree_reports_symlinks_and_incomplete_listing():
+    listing = parse_tree(
+        f"F 3 {T0} ./a b\nK ./link\nE some files could not be listed\n", CRASH_SOURCE
+    )
+    assert [(f.path, f.source) for f in listing.files] == [("a b", CRASH_SOURCE)]
+    assert listing.symlinks == ["link"]
+    assert listing.errors == ["some files could not be listed"]
+
+
+def _container_pod(running=("app",), stopped=()):
+    def status(name, is_running):
+        return SimpleNamespace(
+            name=name, state=SimpleNamespace(running=object() if is_running else None)
+        )
+
+    return SimpleNamespace(
+        metadata=SimpleNamespace(namespace="ns", name="p", labels=None),
+        spec=SimpleNamespace(
+            containers=[SimpleNamespace(name=n) for n in (*running, *stopped)],
+            init_containers=None,
+        ),
+        status=SimpleNamespace(
+            container_statuses=[status(n, True) for n in running]
+            + [status(n, False) for n in stopped],
+            init_container_statuses=None,
+        ),
+    )
+
+
+def test_scan_classifies_each_container(monkeypatch):
+    outputs = {
+        "has": f"PRESENT\nF 4 {T0} ./core.1\n",
+        "lacks": "ABSENT\n",
+    }
+
+    def fake_exec(core, pod, namespace, container, command, sink, timeout, **kwargs):
+        if container == "distroless":
+            raise JobExecError('exec: "sh": executable file not found in $PATH')
+        if container == "forbidden":
+            raise JobExecError("Could not exec into pod p: Forbidden")
+        sink.write(outputs[container].encode())
+
+    monkeypatch.setattr("app.core_dumps.containers.exec_to_sink", fake_exec)
+    core = MagicMock()
+    core.list_pod_for_all_namespaces.return_value = SimpleNamespace(
+        items=[
+            _container_pod(
+                running=("has", "lacks", "distroless", "forbidden"), stopped=("down",)
+            )
+        ]
+    )
+    findings = ContainerSource(core, CoreDumpConfig()).scan()
+    assert {s.container: s.status for s in findings.scans} == {
+        "has": "found",
+        "lacks": "absent",
+        "distroless": "no_shell",
+        "forbidden": "error",
+        "down": "not_running",
+    }
+    [f] = findings.files
+    assert (f.namespace, f.pod, f.container, f.path) == ("ns", "p", "has", "core.1")
+
+
+def test_scan_skips_its_own_collector_pods(monkeypatch):
+    pod = _container_pod(running=("collector",))
+    pod.metadata = SimpleNamespace(
+        namespace="iomt-integration",
+        name="core-dump-collector-x-abc",
+        labels={"app": "core-dump-collector"},
+    )
+    core = MagicMock()
+    core.list_pod_for_all_namespaces.return_value = SimpleNamespace(items=[pod])
+    assert ContainerSource(core, CoreDumpConfig()).scan().scans == []
 
 
 # --- endpoints ----------------------------------------------------------------------
