@@ -118,7 +118,7 @@ def test_pattern_example_is_a_line_that_matched_that_pattern():
 
     report = upload(data).json()
 
-    examples = {p["example"] for p in report["top_errors"]}
+    examples = {p["example"] for p in report["kubernetes"]["top_errors"]}
     assert examples == {"ERROR first problem", "FATAL second problem"}
 
 
@@ -146,8 +146,10 @@ def test_report_counts_and_ranks_noisiest_container_first():
     response = upload(data)
 
     assert response.status_code == 200
-    report = response.json()
-    assert report["collected_at"] == "2026-10-16T15:00:00+00:00"
+    body = response.json()
+    assert body["collected_at"] == "2026-10-16T15:00:00+00:00"
+    assert body["tools_detected"] == ["kubernetes"]
+    report = body["kubernetes"]
     assert report["files_analyzed"] == 2
     assert report["total_lines"] == 5
     assert report["error_lines"] == 2
@@ -173,7 +175,7 @@ def test_previous_logs_mark_container_as_crashed():
         }
     )
 
-    report = upload(data).json()
+    report = upload(data).json()["kubernetes"]
 
     assert report["crashed_containers"] == ["iomt/monitor/api"]
     previous = [c for c in report["containers"] if c["is_previous"]]
@@ -213,11 +215,11 @@ def test_non_zip_upload_returns_400():
     assert "not a valid zip" in response.json()["detail"]
 
 
-def test_zip_without_container_logs_returns_400():
+def test_zip_without_known_logs_returns_400():
     response = upload(make_zip({"README.txt": "hello"}))
 
     assert response.status_code == 400
-    assert "No container logs found" in response.json()["detail"]
+    assert "No logs found" in response.json()["detail"]
 
 
 def test_unexpected_files_are_skipped_not_fatal():
@@ -229,10 +231,10 @@ def test_unexpected_files_are_skipped_not_fatal():
         }
     )
 
-    report = upload(data).json()
+    body = upload(data).json()
 
-    assert report["files_analyzed"] == 1
-    assert len(report["skipped_files"]) == 2
+    assert body["kubernetes"]["files_analyzed"] == 1
+    assert len(body["skipped_files"]) == 2
 
 
 def test_invalid_utf8_bytes_do_not_crash_analysis():
@@ -240,7 +242,7 @@ def test_invalid_utf8_bytes_do_not_crash_analysis():
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("logs/ns/pod/app.log", b"ERROR bad byte \xff\xfe here\n")
 
-    report = upload(buf.getvalue()).json()
+    report = upload(buf.getvalue()).json()["kubernetes"]
 
     assert report["error_lines"] == 1
 
@@ -293,13 +295,14 @@ def test_zip_from_log_collection_endpoint_can_be_analyzed():
         app.dependency_overrides.clear()
     assert collected.status_code == 200
 
-    report = upload(collected.content).json()
+    body = upload(collected.content).json()
+    report = body["kubernetes"]
 
     assert report["files_analyzed"] == 2
     assert report["crashed_containers"] == ["iomt/hub-api/api"]
     assert report["error_lines"] == 1
     assert report["warning_lines"] == 1
-    assert report["collected_at"] is not None
+    assert body["collected_at"] is not None
 
 
 # ---------------------------------------------------------------------------
@@ -335,13 +338,13 @@ def test_specific_cause_wins_over_generic_timeout():
 def test_unknown_error_has_no_suggestion():
     report = upload(make_zip({"logs/ns/pod/app.log": "ERROR something nobody has seen\n"})).json()
 
-    assert report["top_errors"][0]["recommendation"] is None
+    assert report["kubernetes"]["top_errors"][0]["recommendation"] is None
 
 
 def test_report_includes_suggestion_for_each_known_pattern():
     report = upload(
         make_zip({"logs/ns/pod/app.log": "ERROR upstream timed out after 900ms\n"})
-    ).json()
+    ).json()["kubernetes"]
 
     assert report["top_errors"][0]["recommendation"]["title"] == "Request timed out"
 
