@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import threading
+import time
 import zipfile
 from datetime import datetime, timezone
 from typing import BinaryIO, List, Optional
@@ -159,9 +161,9 @@ def _begin_progress(selected: List[str]) -> bool:
         elif service_id == NETSHOOT_SERVICE_ID:
             progress_services.append(
                 ServiceProgress(
-                    id = NETSHOOT_SERVICE_ID,
-                    label = NETSHOOT_LABEL,
-                    unit = "sessions"
+                    id=NETSHOOT_SERVICE_ID,
+                    label=NETSHOOT_LABEL,
+                    unit="seconds",
                 )
             )
         elif service_id == CMS_SERVICE_ID:
@@ -389,18 +391,31 @@ def _collect_netshoot(
 
     files = []
     failures = []
+    duration = max(1, int(params.netshoot_duration_seconds))
 
     tracker.set_service_total(
-        NETSHOOT_SERVICE_ID, 1, unit="sessions"
+        NETSHOOT_SERVICE_ID, duration, unit="seconds"
     )
 
-    tracker.set_service_current(
+    tracker.set_service_completed(
         NETSHOOT_SERVICE_ID,
-        "Collecting network traffic",
+        0,
+        current="Scheduling Netshoot capture pods",
     )
 
     test_namespace = os.getenv("IOMT_NETSHOOT_TEST_NAMESPACE")
     namespaces = [test_namespace] if test_namespace else None
+
+    stop_ticker = threading.Event()
+    started = time.monotonic()
+
+    def _tick_netshoot_progress() -> None:
+        max_in_progress = max(duration - 1, 0)
+        while not stop_ticker.wait(0.5):
+            elapsed = min(int(time.monotonic() - started), max_in_progress)
+            tracker.set_service_completed(NETSHOOT_SERVICE_ID, elapsed)
+
+    ticker = threading.Thread(target=_tick_netshoot_progress, daemon=True)
 
     try:
 
@@ -409,6 +424,8 @@ def _collect_netshoot(
                 "Host-network capture is unavailable in namespace-restricted "
                 "test mode. Select Pod traffic only."
         )
+
+        ticker.start()
 
         with tempfile.TemporaryDirectory(
             prefix="netshoot-"
@@ -425,6 +442,13 @@ def _collect_netshoot(
                     ),
                     scope = params.netshoot_scope,
                 )
+            )
+
+            stop_ticker.set()
+            ticker.join(timeout=1.0)
+            tracker.set_service_current(
+                NETSHOOT_SERVICE_ID,
+                "Packaging PCAP archives",
             )
 
             for node, archive in archives.items():
@@ -457,6 +481,10 @@ def _collect_netshoot(
         failures.append(
             f"Netshoot collection failed: {exc}"
         )
+    finally:
+        stop_ticker.set()
+        if ticker.is_alive():
+            ticker.join(timeout=1.0)
 
     for failure in failures:
         manifest.errors.append(
@@ -477,7 +505,7 @@ def _collect_netshoot(
         )
     else:
         tracker.set_service_completed(
-            NETSHOOT_SERVICE_ID, 1
+            NETSHOOT_SERVICE_ID, duration
         )
 
     manifest.services.append(
