@@ -82,9 +82,11 @@ const Diagnostics = () => {
     packageId: null,
     report: null,
     error: '',
+    isLoading: false,
   });
   const pollRef = useRef(null);
   const abortRef = useRef(null);
+  const pcapSummaryAbortRef = useRef(null);
 
   const isChecking = phase === 'checking';
   const netshootSelected = selected.includes('netshoot');
@@ -278,35 +280,52 @@ const Diagnostics = () => {
       stopPolling();
       if (abortRef.current) abortRef.current.abort();
       if (corePreviewAbortRef.current) corePreviewAbortRef.current.abort();
+      if (pcapSummaryAbortRef.current) pcapSummaryAbortRef.current.abort();
     };
   }, []);
 
-  useEffect(() => {
-    if (!netshootSelected || !download?.id) {
-      return undefined;
-    }
+  const analyzePcapSummary = async () => {
+    if (!download?.id) return;
+    if (pcapSummary.packageId === download.id && pcapSummary.isLoading) return;
 
+    if (pcapSummaryAbortRef.current) pcapSummaryAbortRef.current.abort();
     const controller = new AbortController();
-    fetch(`/api/logs/packages/${encodeURIComponent(download.id)}/netshoot-summary`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(body?.detail || `Could not load PCAP summaries (${res.status}).`);
-        }
-        if (!Array.isArray(body?.captures)) {
-          throw new Error('The backend returned an invalid PCAP summary.');
-        }
-        setPcapSummary({ packageId: download.id, report: body, error: '' });
-      })
-      .catch((err) => {
-        if (err.name === 'AbortError') return;
-        setPcapSummary({ packageId: download.id, report: null, error: err.message });
-      });
+    pcapSummaryAbortRef.current = controller;
 
-    return () => controller.abort();
-  }, [download?.id, netshootSelected]);
+    setPcapSummary({
+      packageId: download.id,
+      report: null,
+      error: '',
+      isLoading: true,
+    });
+    try {
+      const response = await fetch(
+        `/api/logs/packages/${encodeURIComponent(download.id)}/netshoot-summary`,
+        { signal: controller.signal },
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.detail || `Could not load PCAP summaries (${response.status}).`);
+      }
+      if (!Array.isArray(body?.captures)) {
+        throw new Error('The backend returned an invalid PCAP summary.');
+      }
+      setPcapSummary({
+        packageId: download.id,
+        report: body,
+        error: '',
+        isLoading: false,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPcapSummary({
+        packageId: download.id,
+        report: null,
+        error: err.message || 'Could not load PCAP summaries.',
+        isLoading: false,
+      });
+    }
+  };
 
   const toggleService = (id) => {
     // Scan the node the first time Core Dumps is selected.
@@ -492,20 +511,32 @@ const Diagnostics = () => {
           />
         )}
 
-        {step === 4 && netshootSelected && download && !pcapSummaryForCurrentPackage && (
-          <section className="card pcap-summary" aria-live="polite">
-            <h3 className="card-title">Network capture overview</h3>
-            <p className="card-subtitle">Loading TShark summaries…</p>
-          </section>
-        )}
-        {step === 4 && netshootSelected && download && pcapSummaryForCurrentPackage && pcapSummary.error && (
-          <div className="alert alert-error" role="alert">
-            <strong>Could not load PCAP summaries</strong>
-            <span>{pcapSummary.error}</span>
-          </div>
-        )}
-        {step === 4 && netshootSelected && pcapSummaryForCurrentPackage && pcapSummary.report && (
-          <PcapSummaryReport report={pcapSummary.report} />
+        {step === 4 && netshootSelected && download && (
+          pcapSummaryForCurrentPackage && pcapSummary.report ? (
+            <PcapSummaryReport report={pcapSummary.report} />
+          ) : (
+            <section className="card pcap-summary" aria-live="polite">
+              <h3 className="card-title">Network capture overview</h3>
+              <p className="card-subtitle">
+                Review protocol, endpoint, TCP, and DNS summaries for the collected PCAPs.
+              </p>
+              {pcapSummaryForCurrentPackage && pcapSummary.error && (
+                <div className="alert alert-error" role="alert">
+                  <strong>Could not load PCAP summaries</strong>
+                  <span>{pcapSummary.error}</span>
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={analyzePcapSummary}
+                disabled={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+                aria-busy={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+              >
+                {pcapSummaryForCurrentPackage && pcapSummary.isLoading ? 'Analyzing…' : 'Analyze'}
+              </button>
+            </section>
+          )
         )}
       </div>
     </div>

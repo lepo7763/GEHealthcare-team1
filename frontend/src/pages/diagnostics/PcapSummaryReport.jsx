@@ -148,16 +148,17 @@ const PcapSummaryReport = ({ report }) => {
           )}
 
           {unavailable.length > 0 && (
-            <div className="alert alert-warning" role="status">
-              <strong>Some PCAPs could not be summarized</strong>
-              <span>
+            <details className="alert alert-warning pcap-summary-unavailable" role="status">
+              <summary>No TShark summary is available for these captures</summary>
+              <div>
+                <strong>Some PCAPs could not be summarized</strong>
                 {unavailable.map((capture) => (
                   <span className="pcap-summary-message" key={`${capture.node}-${capture.pcap_file}`}>
                     {captureTarget(capture)}: {capture.tshark_summary.message || capture.tshark_summary.status}
                   </span>
                 ))}
-              </span>
-            </div>
+              </div>
+            </details>
           )}
 
           <section aria-labelledby="pcap-captures-title">

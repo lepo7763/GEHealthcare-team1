@@ -1272,6 +1272,11 @@ code {
   display: block;
 }
 
+.pcap-summary-unavailable > summary {
+  cursor: pointer;
+  font-weight: var(--eds-font-weight-semibold);
+}
+
 @media (max-width: 760px) {
   .pcap-summary-grid {
     grid-template-columns: 1fr;
