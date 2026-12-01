@@ -139,13 +139,14 @@ const Step3Review = ({
                 <div className="check-detail">{describeCoreFilters(coreFilters)}</div>
                 {coreEstimate && (
                   <div className="check-detail">
-                    About {coreEstimate.count} core{coreEstimate.count === 1 ? '' : 's'} ·{' '}
+                    About {coreEstimate.count} file{coreEstimate.count === 1 ? '' : 's'} ·{' '}
                     {formatBytes(coreEstimate.bytes)}
                   </div>
                 )}
                 <div className="check-detail">
-                  Read from the node by a short-lived, read-only Kubernetes Job (deleted
-                  afterwards). Cores can contain process memory, including patient data —
+                  Node files are read by a short-lived, read-only Kubernetes Job (deleted
+                  afterwards); container files are read by exec into each running
+                  container. Dumps can contain process memory, including patient data —
                   handle the package accordingly.
                 </div>
               </div>
