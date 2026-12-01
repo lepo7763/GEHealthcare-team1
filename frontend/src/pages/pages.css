@@ -1239,3 +1239,41 @@ code {
 .scope-option:has(input:focus-visible) {
   box-shadow: var(--eds-focus-ring);
 }
+
+.pcap-summary {
+  margin-top: var(--eds-spacing-lg);
+}
+
+.pcap-summary-stats {
+  margin: var(--eds-spacing-md) 0;
+}
+
+.pcap-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--eds-spacing-lg);
+  margin: var(--eds-spacing-lg) 0;
+}
+
+.pcap-summary-grid section {
+  min-width: 0;
+}
+
+.pcap-summary-grid .settings-section-title,
+.pcap-summary > section .settings-section-title {
+  margin-top: 0;
+}
+
+.pcap-protocol-bar {
+  background: var(--eds-color-purple);
+}
+
+.pcap-summary-message {
+  display: block;
+}
+
+@media (max-width: 760px) {
+  .pcap-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -7,6 +7,7 @@ import Step1Connect from './diagnostics/Step1Connect';
 import Step2Configure from './diagnostics/Step2Configure';
 import Step3Review from './diagnostics/Step3Review';
 import Step4Collect from './diagnostics/Step4Collect';
+import PcapSummaryReport from './diagnostics/PcapSummaryReport';
 import { EMPTY_CUSTOM_RANGE, sinceIso, untilIso } from './diagnostics/timeRange';
 import { DEFAULT_PROM_SINCE } from './diagnostics/prometheus';
 import { DEFAULT_AXONE_PARAMS, toAxoneQuery } from './diagnostics/axoneParams';
@@ -77,10 +78,16 @@ const Diagnostics = () => {
   const [collectError, setCollectError] = useState('');
   const cancelRef = useRef(null);
   const [download, setDownload] = useState(null);
+  const [pcapSummary, setPcapSummary] = useState({
+    packageId: null,
+    report: null,
+    error: '',
+  });
   const pollRef = useRef(null);
   const abortRef = useRef(null);
 
   const isChecking = phase === 'checking';
+  const netshootSelected = selected.includes('netshoot');
   const info = STEP_INFO[step] || STEP_INFO[1];
 
   const stopPolling = () => {
@@ -274,6 +281,33 @@ const Diagnostics = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!netshootSelected || !download?.id) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    fetch(`/api/logs/packages/${encodeURIComponent(download.id)}/netshoot-summary`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(body?.detail || `Could not load PCAP summaries (${res.status}).`);
+        }
+        if (!Array.isArray(body?.captures)) {
+          throw new Error('The backend returned an invalid PCAP summary.');
+        }
+        setPcapSummary({ packageId: download.id, report: body, error: '' });
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return;
+        setPcapSummary({ packageId: download.id, report: null, error: err.message });
+      });
+
+    return () => controller.abort();
+  }, [download?.id, netshootSelected]);
+
   const toggleService = (id) => {
     // Scan the node the first time Core Dumps is selected.
     if (id === 'core-dumps' && !selected.includes(id) && corePreview.status === 'idle') {
@@ -285,6 +319,7 @@ const Diagnostics = () => {
   };
 
   const selectedServices = SERVICES.filter((service) => selected.includes(service.id));
+  const pcapSummaryForCurrentPackage = pcapSummary.packageId === download?.id;
 
   const resetCheck = () => {
     setPhase('idle');
@@ -455,6 +490,22 @@ const Diagnostics = () => {
             download={download}
             onBack={handleBackFromCollect}
           />
+        )}
+
+        {step === 4 && netshootSelected && download && !pcapSummaryForCurrentPackage && (
+          <section className="card pcap-summary" aria-live="polite">
+            <h3 className="card-title">Network capture overview</h3>
+            <p className="card-subtitle">Loading TShark summaries…</p>
+          </section>
+        )}
+        {step === 4 && netshootSelected && download && pcapSummaryForCurrentPackage && pcapSummary.error && (
+          <div className="alert alert-error" role="alert">
+            <strong>Could not load PCAP summaries</strong>
+            <span>{pcapSummary.error}</span>
+          </div>
+        )}
+        {step === 4 && netshootSelected && pcapSummaryForCurrentPackage && pcapSummary.report && (
+          <PcapSummaryReport report={pcapSummary.report} />
         )}
       </div>
     </div>
