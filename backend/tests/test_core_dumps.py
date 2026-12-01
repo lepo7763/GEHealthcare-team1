@@ -528,7 +528,7 @@ def _container_pod(running=("app",), stopped=()):
         )
 
     return SimpleNamespace(
-        metadata=SimpleNamespace(namespace="ns", name="p"),
+        metadata=SimpleNamespace(namespace="ns", name="p", labels=None),
         spec=SimpleNamespace(
             containers=[SimpleNamespace(name=n) for n in (*running, *stopped)],
             init_containers=None,
@@ -573,6 +573,18 @@ def test_scan_classifies_each_container(monkeypatch):
     }
     [f] = findings.files
     assert (f.namespace, f.pod, f.container, f.path) == ("ns", "p", "has", "core.1")
+
+
+def test_scan_skips_its_own_collector_pods(monkeypatch):
+    pod = _container_pod(running=("collector",))
+    pod.metadata = SimpleNamespace(
+        namespace="iomt-integration",
+        name="core-dump-collector-x-abc",
+        labels={"app": "core-dump-collector"},
+    )
+    core = MagicMock()
+    core.list_pod_for_all_namespaces.return_value = SimpleNamespace(items=[pod])
+    assert ContainerSource(core, CoreDumpConfig()).scan().scans == []
 
 
 # --- endpoints ----------------------------------------------------------------------
