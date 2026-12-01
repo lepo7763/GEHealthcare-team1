@@ -516,26 +516,35 @@ const Diagnostics = () => {
           pcapSummaryForCurrentPackage && pcapSummary.report ? (
             <PcapSummaryReport report={pcapSummary.report} />
           ) : (
-            <section className="card pcap-summary" aria-live="polite">
-              <h3 className="card-title">Network capture overview</h3>
-              <p className="card-subtitle">
-                Review protocol, endpoint, TCP, and DNS summaries for the collected PCAPs.
-              </p>
-              {pcapSummaryForCurrentPackage && pcapSummary.error && (
-                <div className="alert alert-error" role="alert">
-                  <strong>Could not load PCAP summaries</strong>
-                  <span>{pcapSummary.error}</span>
+            <section className="section-narrow pcap-summary" aria-live="polite">
+              <div className="card">
+                <h3 className="card-title">Network capture overview</h3>
+                <p className="card-subtitle">
+                  Review protocol, endpoint, TCP, and DNS summaries for the collected PCAPs.
+                </p>
+                {pcapSummaryForCurrentPackage && pcapSummary.error && (
+                  <div className="alert alert-error" role="alert">
+                    <strong>Could not load PCAP summaries</strong>
+                    <span>{pcapSummary.error}</span>
+                  </div>
+                )}
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={analyzePcapSummary}
+                    disabled={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+                    aria-busy={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+                  >
+                    {pcapSummaryForCurrentPackage && pcapSummary.isLoading && (
+                      <span className="btn-spinner" aria-hidden="true" />
+                    )}
+                    {pcapSummaryForCurrentPackage && pcapSummary.isLoading
+                      ? 'Loading summary…'
+                      : 'Show Summary'}
+                  </button>
                 </div>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={analyzePcapSummary}
-                disabled={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
-                aria-busy={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
-              >
-                {pcapSummaryForCurrentPackage && pcapSummary.isLoading ? 'Analyzing…' : 'Analyze'}
-              </button>
+              </div>
             </section>
           )
         )}

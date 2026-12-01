@@ -46,59 +46,91 @@ const PcapSummaryReport = ({ report }) => {
     (capture) => capture.tshark_summary && capture.tshark_summary.status !== 'available',
   );
 
+  const statusBadgeClass = captures.length === 0
+    ? 'badge-purple'
+    : unavailable.length > 0
+      ? 'badge-warning'
+      : 'badge-success';
+  const statusBadgeText = captures.length === 0
+    ? 'No captures'
+    : `${analyzed.length} of ${captures.length} summarized`;
+
   return (
-    <section className="card pcap-summary" aria-labelledby="pcap-summary-title">
-      <h3 id="pcap-summary-title" className="card-title">Network capture overview</h3>
-      <p className="card-subtitle">
-        TShark summaries of the collected PCAPs, including protocol mix, top IP endpoints,
-        and selected TCP and DNS indicators.
-      </p>
+    <div className="page-stack pcap-summary" aria-labelledby="pcap-summary-title">
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h3 id="pcap-summary-title" className="card-title">Network capture overview</h3>
+            <p className="card-subtitle" style={{ marginBottom: 0 }}>
+              TShark summaries of the collected PCAPs, including protocol mix, top IP endpoints,
+              and selected TCP and DNS indicators.
+            </p>
+          </div>
+          <span className={`badge ${statusBadgeClass}`}>{statusBadgeText}</span>
+        </div>
+      </section>
 
       {captures.length === 0 ? (
-        <p className="check-detail">No PCAP captures were included in this package.</p>
+        <section className="card">
+          <p className="check-detail" style={{ margin: 0 }}>
+            No PCAP captures were included in this package.
+          </p>
+        </section>
       ) : (
         <>
           {analyzed.length > 0 && (
             <>
-              <div className="stat-grid pcap-summary-stats" aria-label="PCAP totals">
-                <div className="stat-card">
-                  <span className="stat-value">{formatNumber(totals.packets)}</span>
-                  <span className="stat-label">packets analyzed</span>
+              <section className="stat-grid" aria-label="PCAP totals">
+                <div className="card stat-card">
+                  <span className="badge badge-purple">
+                    {analyzed.length} {analyzed.length === 1 ? 'capture' : 'captures'}
+                  </span>
+                  <div className="stat-value">{formatNumber(totals.packets)}</div>
+                  <div className="stat-label">packets · {formatBytes(totals.bytes)}</div>
                 </div>
-                <div className="stat-card">
-                  <span className="stat-value">{formatBytes(totals.bytes)}</span>
-                  <span className="stat-label">captured packet data</span>
+
+                <div className="card stat-card">
+                  <span className="badge badge-purple">
+                    {protocolRows[0] ? `Top: ${protocolRows[0][0]}` : 'No protocols'}
+                  </span>
+                  <div className="stat-value">{protocolRows.length}</div>
+                  <div className="stat-label">
+                    protocols · {endpointRows.length} top {endpointRows.length === 1 ? 'endpoint' : 'endpoints'}
+                  </div>
                 </div>
-                <div className="stat-card">
-                  <span className="stat-value">{protocolRows.length}</span>
-                  <span className="stat-label">protocols observed</span>
+
+                <div className="card stat-card">
+                  <span className={`badge ${totals.resets > 0 ? 'badge-error' : totals.retransmissions > 0 ? 'badge-warning' : 'badge-success'}`}>
+                    {formatNumber(totals.resets)} TCP {totals.resets === 1 ? 'reset' : 'resets'}
+                  </span>
+                  <div className={`stat-value ${totals.retransmissions > 0 ? 'analysis-warning-text' : ''}`}>
+                    {formatNumber(totals.retransmissions)}
+                  </div>
+                  <div className="stat-label">TCP retransmissions</div>
                 </div>
-                <div className="stat-card">
-                  <span className="stat-value">{formatNumber(totals.retransmissions)}</span>
-                  <span className="stat-label">TCP retransmissions</span>
+
+                <div className="card stat-card">
+                  <span className={`badge ${totals.nxdomain > 0 ? 'badge-warning' : 'badge-success'}`}>
+                    {totals.nxdomain > 0 ? 'Attention' : 'Healthy'}
+                  </span>
+                  <div className={`stat-value ${totals.nxdomain > 0 ? 'analysis-warning-text' : ''}`}>
+                    {formatNumber(totals.nxdomain)}
+                  </div>
+                  <div className="stat-label">DNS NXDOMAIN responses</div>
                 </div>
-                <div className="stat-card">
-                  <span className="stat-value">{formatNumber(totals.resets)}</span>
-                  <span className="stat-label">TCP resets</span>
-                </div>
-                <div className="stat-card">
-                  <span className="stat-value">{formatNumber(totals.nxdomain)}</span>
-                  <span className="stat-label">DNS NXDOMAIN responses</span>
-                </div>
-              </div>
+              </section>
 
               <div className="pcap-summary-grid">
-                <section aria-labelledby="pcap-protocols-title">
-                  <h4 id="pcap-protocols-title" className="settings-section-title">
-                    Protocols
-                  </h4>
+                <section className="card" aria-labelledby="pcap-protocols-title">
+                  <h3 id="pcap-protocols-title" className="card-title">Protocols</h3>
+                  <p className="card-subtitle">Packets observed across captured traffic.</p>
                   {protocolRows.length === 0 ? (
                     <p className="check-detail">No protocol data found.</p>
                   ) : (
                     <div className="analysis-table-wrap">
                       <table className="analysis-table">
                         <thead>
-                          <tr><th>Protocol</th><th>Packets</th><th aria-hidden="true" /></tr>
+                          <tr><th>Protocol</th><th className="analysis-num">Packets</th><th aria-hidden="true" /></tr>
                         </thead>
                         <tbody>
                           {protocolRows.map(([name, count]) => (
@@ -119,17 +151,16 @@ const PcapSummaryReport = ({ report }) => {
                   )}
                 </section>
 
-                <section aria-labelledby="pcap-endpoints-title">
-                  <h4 id="pcap-endpoints-title" className="settings-section-title">
-                    Top IP endpoints
-                  </h4>
+                <section className="card" aria-labelledby="pcap-endpoints-title">
+                  <h3 id="pcap-endpoints-title" className="card-title">Top IP endpoints</h3>
+                  <p className="card-subtitle">Most active addresses by packet occurrences.</p>
                   {endpointRows.length === 0 ? (
                     <p className="check-detail">No IP endpoints found.</p>
                   ) : (
                     <div className="analysis-table-wrap">
                       <table className="analysis-table">
                         <thead>
-                          <tr><th>Address</th><th>Packet occurrences</th></tr>
+                          <tr><th>Address</th><th className="analysis-num">Packet occurrences</th></tr>
                         </thead>
                         <tbody>
                           {endpointRows.map(([address, count]) => (
@@ -161,14 +192,13 @@ const PcapSummaryReport = ({ report }) => {
             </details>
           )}
 
-          <section aria-labelledby="pcap-captures-title">
-            <h4 id="pcap-captures-title" className="settings-section-title">
-              Captures
-            </h4>
+          <section className="card" aria-labelledby="pcap-captures-title">
+            <h3 id="pcap-captures-title" className="card-title">Captures</h3>
+            <p className="card-subtitle">Per-target capture status and generated PCAP files.</p>
             <div className="analysis-table-wrap">
               <table className="analysis-table">
                 <thead>
-                  <tr><th>Target</th><th>Node</th><th>Status</th><th>Packets</th><th>PCAP file</th></tr>
+                  <tr><th>Target</th><th>Node</th><th>Status</th><th className="analysis-num">Packets</th><th>PCAP file</th></tr>
                 </thead>
                 <tbody>
                   {captures.map((capture) => (
@@ -190,7 +220,7 @@ const PcapSummaryReport = ({ report }) => {
           </section>
         </>
       )}
-    </section>
+    </div>
   );
 };
 

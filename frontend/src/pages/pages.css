@@ -1470,24 +1470,15 @@ code {
   margin-top: var(--eds-spacing-lg);
 }
 
-.pcap-summary-stats {
-  margin: var(--eds-spacing-md) 0;
-}
-
 .pcap-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--eds-spacing-lg);
-  margin: var(--eds-spacing-lg) 0;
+  align-items: start;
 }
 
 .pcap-summary-grid section {
   min-width: 0;
-}
-
-.pcap-summary-grid .settings-section-title,
-.pcap-summary > section .settings-section-title {
-  margin-top: 0;
 }
 
 .pcap-protocol-bar {
@@ -1496,6 +1487,10 @@ code {
 
 .pcap-summary-message {
   display: block;
+}
+
+.pcap-summary-unavailable {
+  margin: 0;
 }
 
 .pcap-summary-unavailable > summary {
