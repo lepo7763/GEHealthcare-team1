@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Iterable, List, Optional, Tuple
 
@@ -28,6 +29,10 @@ _CORE_NAME = re.compile(
 
 # local-path provisioner directory name: pvc-<uid>_<namespace>_<claim>
 _PV_DIR = re.compile(r"^pvc-[0-9a-f-]+_(?P<namespace>[^_]+)_(?P<claim>.+)$")
+
+# CoreDumpFile.source for the two sources that aren't derived from the path.
+CRASH_SOURCE = "var-crash"
+CONTAINER_SOURCE = "container"
 
 # Signals that produce a core by default on Linux.
 SIGNAL_NAMES = {
@@ -64,6 +69,24 @@ exit 0
 """
 
 
+# List an entire directory tree (cwd = that directory). Same F records as
+# above, plus
+#   K <relative path>   a symlink (reported, never followed)
+#   E <message>         the listing is incomplete
+TREE_SCRIPT = r"""
+find . -type f -exec stat -c 'F %s %Y %n' {} + || echo "E some files could not be listed"
+find . -type l -exec stat -c 'K %n' {} +
+exit 0
+"""
+
+
+@dataclass
+class DirectoryListing:
+    files: List[CoreDumpFile] = field(default_factory=list)
+    symlinks: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+
+
 def _from_epoch(value: int) -> datetime:
     return datetime.fromtimestamp(value, tz=timezone.utc)
 
@@ -73,7 +96,9 @@ def is_safe_relative_path(path: str) -> bool:
     if not path or path.startswith("/") or "\x00" in path or "\n" in path:
         return False
     normalized = posixpath.normpath(path)
-    return normalized == path and not normalized.startswith("..")
+    if normalized == ".." or normalized.startswith("../"):
+        return False
+    return normalized == path
 
 
 def describe_source(path: str) -> str:
@@ -111,6 +136,33 @@ def parse_core_file(path: str, size_bytes: int, mtime: int) -> CoreDumpFile:
     return CoreDumpFile(**entry)
 
 
+def _parse_file_record(rest: str) -> Optional[CoreDumpFile]:
+    """The "<size> <mtime> <path>" part of an F record, or None if unusable."""
+    parts = rest.split(" ", 2)
+    if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+        return None
+    path = parts[2].removeprefix("./")
+    if not is_safe_relative_path(path):
+        return None
+    return parse_core_file(path, int(parts[0]), int(parts[1]))
+
+
+def parse_tree(output: str, source: str) -> DirectoryListing:
+    """Parse TREE_SCRIPT output; every file is attributed to `source`."""
+    listing = DirectoryListing()
+    for raw in output.splitlines():
+        tag, _, rest = raw.partition(" ")
+        if tag == "F":
+            f = _parse_file_record(rest)
+            if f:
+                listing.files.append(f.model_copy(update={"source": source}))
+        elif tag == "K" and rest:
+            listing.symlinks.append(rest.removeprefix("./"))
+        elif tag == "E" and rest:
+            listing.errors.append(rest)
+    return listing
+
+
 def parse_listing(output: str) -> Tuple[List[CoreDumpFile], HostCoreConfig]:
     """Parse LISTING_SCRIPT output. Unknown or malformed lines are ignored."""
     files: List[CoreDumpFile] = []
@@ -118,13 +170,9 @@ def parse_listing(output: str) -> Tuple[List[CoreDumpFile], HostCoreConfig]:
     for raw in output.splitlines():
         tag, _, rest = raw.partition(" ")
         if tag == "F":
-            parts = rest.split(" ", 2)
-            if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
-                continue
-            path = parts[2]
-            if not is_safe_relative_path(path):
-                continue
-            files.append(parse_core_file(path, int(parts[0]), int(parts[1])))
+            f = _parse_file_record(rest)
+            if f:
+                files.append(f)
         elif tag == "D" and rest:
             config.coredump_pvc_dirs.setdefault(rest, 0)
         elif tag == "P":
@@ -166,5 +214,9 @@ def select_files(
     ]
 
 
-def archive_name(path: str) -> str:
-    return f"core-dumps/{path}"
+def archive_name(f: CoreDumpFile) -> str:
+    """Where a file goes in the package; the folders say where it came from."""
+    if f.source == CONTAINER_SOURCE:
+        return f"core-dumps/containers/{f.namespace}/{f.pod}/{f.container}/{f.path}"
+    folder = "var-crash" if f.source == CRASH_SOURCE else "var-log-files"
+    return f"core-dumps/{folder}/{f.path}"

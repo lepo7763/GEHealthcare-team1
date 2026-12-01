@@ -19,14 +19,20 @@ class CoreDumpParams(BaseModel):
 
 
 class CoreDumpFile(BaseModel):
-    """One core file on the node, with fields parsed from its name.
+    """One collectable file, with fields parsed from its name when it has them.
 
-    ``path`` is relative to the core directory: a bare name for cores written
-    by coredump_handler.sh, ``<pv-dir>/<file>`` for files inside a coredump PVC.
+    ``path`` is relative to the directory it was found in: ``/var/log/files`` or
+    ``/var/crash`` on the node, or ``/var/corefiles`` in a container.
     """
 
     path: str
-    source: str  # "kernel-handler" | "pvc:<namespace>/<claim>"
+    # "kernel-handler" | "pvc:<namespace>/<claim>" | "dir:<name>" |
+    # "var-crash" | "container"
+    source: str
+    # Which container produced it (source == "container" only).
+    namespace: Optional[str] = None
+    pod: Optional[str] = None
+    container: Optional[str] = None
     size_bytes: int
     mtime_utc: datetime
     process: Optional[str] = None
@@ -51,11 +57,28 @@ class HostCoreConfig(BaseModel):
     )
 
 
+class ContainerScan(BaseModel):
+    """What checking one container for /var/corefiles turned up."""
+
+    namespace: str
+    pod: str
+    container: str
+    # found | absent | not_running | no_shell | error
+    status: str
+    file_count: int = 0
+    skipped_symlinks: List[str] = Field(default_factory=list)
+    error: Optional[str] = None
+
+
 class CoreDumpListResponse(BaseModel):
     files: List[CoreDumpFile] = Field(default_factory=list)
     total_bytes: int = 0
     host_config: HostCoreConfig = Field(default_factory=HostCoreConfig)
     host_dir: str
+    crash_dir: str = "/var/crash"
+    container_dir: str = "/var/corefiles"
+    containers: List[ContainerScan] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
     collector_pod: Optional[str] = None
     node: Optional[str] = None
 
@@ -72,9 +95,14 @@ class CollectedCoreDump(BaseModel):
 
 class CoreDumpCollectionSummary(BaseModel):
     host_dir: str
+    crash_dir: str
+    container_dir: str
     node: Optional[str] = None
     filters: CoreDumpParams
     host_config: HostCoreConfig
     available_count: int
     available_bytes: int
+    containers: List[ContainerScan] = Field(default_factory=list)
+    skipped_crash_symlinks: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
     collected: List[CollectedCoreDump] = Field(default_factory=list)

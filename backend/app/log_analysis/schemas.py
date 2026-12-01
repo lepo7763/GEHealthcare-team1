@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 
 class ContainerSummary(BaseModel):
@@ -56,8 +56,9 @@ class PrivacyReport(BaseModel):
     skipped_files: List[str] = []
 
 
-class AnalysisReport(BaseModel):
-    collected_at: Optional[str] = None
+class KubernetesReport(BaseModel):
+    """Container logs collected from the cluster (logs/<namespace>/<pod>/<container>.log)."""
+
     files_analyzed: int
     total_lines: int
     error_lines: int
@@ -67,7 +68,109 @@ class AnalysisReport(BaseModel):
     top_errors: List[ErrorPattern] = []
     # Sorted with the noisiest containers first
     containers: List[ContainerSummary] = []
-    # Containers whose logs the collector could not fetch, copied from manifest.json
+
+
+class AxoneService(BaseModel):
+    # friendlyName column, e.g. "SvcAdmDiagUI"
+    name: str
+    # hostName column: the pod that wrote the line
+    host: str
+    source_uuid: str
+    total: int
+    info: int
+    warn: int
+    error: int
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+    # Stopped logging well before the end of the export: possibly crashed or hung
+    went_quiet: bool = False
+    first_error: Optional[str] = None
+
+
+class AxoneIssue(BaseModel):
+    # Description with times, IDs and numbers replaced so repeats group together
+    pattern: str
+    # Worst level seen for this pattern: ERROR, WARN, or INFO (INFO only for known problems)
+    level: str
+    count: int
+    # A real description that matched, with patient IDs masked
+    example: str
+    services: List[str]
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+    # Set when the lines arrive on a steady schedule (e.g. every 300 s): a persistent fault
+    interval_seconds: Optional[float] = None
+    finding_id: Optional[str] = None
+    recommendation: Optional[Recommendation] = None
+
+
+class AxoneFinding(BaseModel):
+    """Several issue patterns that share one known cause, rolled up for the headline view."""
+
+    id: str
+    title: str
+    action: str
+    # "error" or "warning"
+    severity: str
+    count: int
+    services: List[str]
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+    interval_seconds: Optional[float] = None
+
+
+class AxoneHealthCheck(BaseModel):
+    service: str
+    count: int
+    last_seen: Optional[str] = None
+    last_message: str
+
+
+class AxoneUserAction(BaseModel):
+    action: str
+    count: int
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+
+
+class AxoneTimeBucket(BaseModel):
+    # Start of the bucket, ISO 8601
+    start: str
+    info: int = 0
+    warn: int = 0
+    error: int = 0
+
+
+class AxoneReport(BaseModel):
+    """Summary of the Axone log export CSVs (axone/*.csv)."""
+
+    files_analyzed: int
+    total_rows: int
+    # Rows we could not parse (wrong column count, bad timestamp)
+    skipped_rows: int = 0
+    start: Optional[str] = None
+    end: Optional[str] = None
+    levels: Dict[str, int] = {}
+    categories: Dict[str, int] = {}
+    findings: List[AxoneFinding] = []
+    issues: List[AxoneIssue] = []
+    # Sorted with the noisiest services first
+    services: List[AxoneService] = []
+    health_checks: List[AxoneHealthCheck] = []
+    user_actions: List[AxoneUserAction] = []
+    bucket_seconds: int = 60
+    timeline: List[AxoneTimeBucket] = []
+    # How many distinct patients the logs mention. The IDs themselves are never returned.
+    patients_mentioned: int = 0
+
+
+class AnalysisReport(BaseModel):
+    collected_at: Optional[str] = None
+    # Tools found in the package, in display order, e.g. ["axone", "kubernetes"]
+    tools_detected: List[str] = []
+    kubernetes: Optional[KubernetesReport] = None
+    axone: Optional[AxoneReport] = None
+    # Things the collector could not fetch, copied from manifest.json
     collection_errors: List[dict] = []
-    # Files in the zip we did not analyze, with the reason
+    # Files in the package we did not analyze, with the reason
     skipped_files: List[str] = []

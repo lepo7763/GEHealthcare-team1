@@ -1,7 +1,10 @@
-import { DateTimePicker } from '../../components/DateTimePicker';
+import { DateRangeFields } from './TimeRangeSettings';
+
+// "All devices" exports must be under 1 hour, so one click picks 12:00–12:59 AM.
+const ALL_DEVICES_TIMES = { startTime: '00:00', endTime: '00:59' };
 
 // Axone Logs settings for the Configure step: device scope, device UUID, the
-// local time range (shadcn calendar + time fields) and an optional event code.
+// local time range (same calendar as Core Dumps) and an optional event code.
 // `issue` is the current validation message from toAxoneQuery, or null.
 const AxoneLogSettings = ({ value, onChange, issue }) => {
   const set = (patch) => onChange({ ...value, ...patch });
@@ -31,25 +34,16 @@ const AxoneLogSettings = ({ value, onChange, issue }) => {
             <small>Enter the device/source UUID used by the log service.</small>
           </label>
         )}
-        <DateTimePicker
-          id="axone-start"
-          label="Start"
-          value={value.start}
-          onChange={(start) => set({ start })}
-          describedBy={hintIds}
-        />
-        <DateTimePicker
-          id="axone-end"
-          label="End"
-          value={value.end}
-          onChange={(end) => set({ end })}
-          describedBy={hintIds}
-        />
       </div>
+      <DateRangeFields
+        range={value.range}
+        onChange={(range) => set({ range })}
+        singleDayTimes={value.scope === 'all' ? ALL_DEVICES_TIMES : undefined}
+      />
       <p id="axone-range-hint" className="log-export-hint">
         {value.scope === 'device'
           ? 'One device: up to 7 days. End time must be after start time.'
-          : 'All devices: up to 1 hour, with the same hour on both timestamps (for example, 09:00 to 09:45).'}
+          : 'All devices: less than 1 hour, with the same hour on both times (for example, 09:00 to 09:59).'}
       </p>
       <p id="axone-time-hint" className="log-export-hint">
         Use the log service's local date and time. Logs are exported as CSV.

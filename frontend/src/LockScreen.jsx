@@ -6,7 +6,7 @@ import './SignIn.css';
 // mounted underneath so running collections keep going.
 const MAX_FAILED_ATTEMPTS = 3;
 
-const LockScreen = ({ user, onUnlock, onSignOut }) => {
+const LockScreen = ({ user, lockMinutes, onUnlock, onSignOut }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -39,7 +39,7 @@ const LockScreen = ({ user, onUnlock, onSignOut }) => {
         <div className="logo-circle lock-logo">GE</div>
         <h2 id="lock-title">Session locked</h2>
         <p className="lock-text">
-          Locked after 5 minutes of inactivity. Any diagnostic collection in progress is still
+          Locked after {lockMinutes} {lockMinutes === 1 ? 'minute' : 'minutes'} of inactivity. Any diagnostic collection in progress is still
           running. Enter your password to continue as <strong>{user?.id || 'your account'}</strong>.
         </p>
 

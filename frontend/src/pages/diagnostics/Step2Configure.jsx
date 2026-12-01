@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { SERVICES } from './constants';
+import {
+  SERVICES,
+  UMF_MIN_DURATION as MIN_DURATION,
+  UMF_MAX_DURATION as MAX_DURATION,
+} from './constants';
 import AxoneLogSettings from './AxoneLogSettings';
 import { summarizeAxone, toAxoneQuery } from './axoneParams';
 import TimeRangeSettings from './TimeRangeSettings';
@@ -14,9 +18,6 @@ import {
   NETSHOOT_DEFAULT_SCOPE,
 } from './netshootSettings';
 
-// Must match the backend's UmfRtiParams.umf_duration_seconds bounds.
-const MIN_DURATION = 10;
-const MAX_DURATION = 600;
 const NETSHOOT_MIN_DURATION = 1;
 
 const validateDuration = (value, minDuration = MIN_DURATION) => {
@@ -223,7 +224,7 @@ const Step2Configure = ({
       fields: (
         <TimeRangeSettings
           label="Dumped since"
-          hint="Based on the crash time recorded in each core's filename."
+          hint="“Any time” collects everything. Otherwise filters on the crash time in each core's filename, or the file's modified time."
           options={CORE_SINCE_OPTIONS}
           sinceHours={coreSinceHours}
           setSinceHours={setCoreSinceHours}

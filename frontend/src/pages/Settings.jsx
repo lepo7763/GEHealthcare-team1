@@ -1,268 +1,232 @@
-import { useEffect, useState } from 'react';
-import {
-  DEFAULT_DOWNLOAD_PATH,
-  getAlwaysAskLocation,
-  getDownloadPath,
-  setAlwaysAskLocation,
-  setDownloadPath,
-} from '../lib/settings';
+import { useState } from 'react';
 import './pages.css';
 
-const PRESET_PATHS = [
-  { label: 'Downloads (Default)', value: 'Downloads' },
-  { label: 'Desktop', value: 'Desktop' },
-  { label: 'Documents', value: 'Documents' },
-  { label: 'C:\\GEHC_Diagnostics', value: 'C:\\GEHC_Diagnostics' },
-];
+import {
+  CORE_PRESETS,
+  DEFAULT_SETTINGS,
+  LOCK_MINUTE_OPTIONS,
+  PROM_PRESETS,
+  saveSettings,
+  validateSettings,
+} from '../lib/settings';
+import useSettings from '../lib/useSettings';
+import { FALLBACK_UMF_DOMAINS, UMF_MIN_DURATION, UMF_MAX_DURATION } from './diagnostics/constants';
+import {
+  NETSHOOT_SCOPES,
+  NETSHOOT_MIN_DURATION,
+  NETSHOOT_MAX_DURATION,
+} from './diagnostics/netshootSettings';
 
-const Settings = ({ onClose }) => {
-  const [path, setPath] = useState(getDownloadPath);
-  const [alwaysAsk, setAlwaysAsk] = useState(getAlwaysAskLocation);
-  const [savedMessage, setSavedMessage] = useState('');
-  const [pickerNotice, setPickerNotice] = useState('');
+const SelectField = ({ label, error, value, onChange, options }) => (
+  <label className="field grow">
+    <span>{label}</span>
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={Boolean(error)}>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+    {error && <small className="field-error">{error}</small>}
+  </label>
+);
 
-  const hasDirectoryPicker = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+const DurationField = ({ label, min, max, error, value, onChange }) => (
+  <label className="field grow">
+    <span>{label}</span>
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step="1"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-invalid={Boolean(error)}
+    />
+    <small>Between {min} and {max} seconds.</small>
+    {error && <small className="field-error">{error}</small>}
+  </label>
+);
 
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && onClose) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+const Settings = () => {
+  const saved = useSettings();
+  const [draft, setDraft] = useState(saved);
+  // null, or { ok, text } after Save / Reset.
+  const [notice, setNotice] = useState(null);
 
-  const handleChooseFolder = async () => {
-    setPickerNotice('');
-    if (hasDirectoryPicker) {
-      try {
-        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-        if (dirHandle?.name) {
-          setPath(dirHandle.name);
-          setSavedMessage(`Selected folder: "${dirHandle.name}"`);
-        }
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          console.warn('Folder picker error:', err);
-          setPickerNotice('Could not open folder picker. Enter the path manually or choose a preset.');
-        }
-      }
-    } else {
-      setPickerNotice(
-        'Direct folder browsing requires a Chromium browser (Chrome/Edge). You can type the path or click a preset below.'
-      );
-    }
+  const errors = validateSettings(draft);
+  const isValid = Object.keys(errors).length === 0;
+  const isDirty = Object.keys(DEFAULT_SETTINGS).some((key) => draft[key] !== saved[key]);
+
+  const update = (key) => (value) => {
+    setDraft((previous) => ({ ...previous, [key]: value }));
+    setNotice(null);
   };
 
-  const handleSave = (e) => {
-    e?.preventDefault();
-    const saved = setDownloadPath(path);
-    setAlwaysAskLocation(alwaysAsk);
-    setPath(saved);
-    setSavedMessage('Settings saved successfully.');
-    setTimeout(() => {
-      setSavedMessage('');
-      if (onClose) onClose();
-    }, 700);
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!isValid) return;
+    const stored = saveSettings(draft);
+    setDraft({ ...draft, host: draft.host.trim() });
+    setNotice(
+      stored
+        ? { ok: true, text: 'Settings saved.' }
+        : {
+            ok: false,
+            text: 'This browser could not store the settings. They apply only until the page is reloaded.',
+          },
+    );
   };
 
-  const handleSelectPreset = (presetValue) => {
-    setPath(presetValue);
-    setSavedMessage('');
-    setPickerNotice('');
+  // Only fills the form; nothing changes until Save changes is clicked.
+  const handleReset = () => {
+    setDraft({ ...DEFAULT_SETTINGS });
+    const differs = Object.keys(DEFAULT_SETTINGS).some((key) => DEFAULT_SETTINGS[key] !== saved[key]);
+    setNotice(
+      differs
+        ? { ok: false, text: 'Defaults restored in the form. Click Save changes to apply them.' }
+        : { ok: true, text: 'Your saved settings are already the defaults.' },
+    );
   };
 
   return (
-    <div
-      className="settings-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-dialog-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && onClose) onClose();
-      }}
-    >
-      <div className="settings-floating-card">
-        {/* HEADER */}
-        <div className="settings-card-header">
-          <div className="settings-card-title-group">
-            <div className="settings-icon-circle" aria-hidden="true">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-              </svg>
-            </div>
-            <div>
-              <h2 id="settings-dialog-title" className="settings-card-title">
-                Workstation Settings
-              </h2>
-              <p className="settings-card-subtitle">
-                Configure diagnostic export destination and storage options
-              </p>
-            </div>
-          </div>
-          {onClose && (
-            <button
-              type="button"
-              className="settings-card-close-btn"
-              onClick={onClose}
-              title="Close settings"
-              aria-label="Close settings"
-            >
-              ✕
-            </button>
-          )}
+    <form className="page-stack" onSubmit={handleSubmit} noValidate>
+      <section className="page-hero">
+        <div>
+          <span className="page-eyebrow">Workstation preferences</span>
+          <h2 className="page-title">Settings</h2>
+          <p className="page-subtitle">
+            Saved in this browser only. Anyone using this browser can change them.
+          </p>
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="settings-security-title">
+        <h3 id="settings-security-title" className="card-title">Security</h3>
+        <p className="card-subtitle">
+          The session locks after a period of inactivity. Running collections keep going.
+        </p>
+        <div className="form-row">
+          <SelectField
+            label="Auto-lock after"
+            error={errors.lockMinutes}
+            value={draft.lockMinutes}
+            onChange={(value) => update('lockMinutes')(Number(value))}
+            options={LOCK_MINUTE_OPTIONS.map((minutes) => ({
+              value: minutes,
+              label: `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} of inactivity`,
+            }))}
+          />
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="settings-connection-title">
+        <h3 id="settings-connection-title" className="card-title">Connection</h3>
+        <p className="card-subtitle">Prefills the Connect step in Diagnostics.</p>
+        <div className="form-row">
+          <label className="field grow">
+            <span>Default platform IP or hostname</span>
+            <input
+              value={draft.host}
+              placeholder="192.168.0.3"
+              onChange={(e) => update('host')(e.target.value)}
+              aria-invalid={Boolean(errors.host)}
+            />
+            <small>Leave blank to start with an empty field.</small>
+            {errors.host && <small className="field-error">{errors.host}</small>}
+          </label>
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="settings-collection-title">
+        <h3 id="settings-collection-title" className="card-title">Collection defaults</h3>
+        <p className="card-subtitle">
+          Starting values for the Diagnostics page. You can still change them for each session.
+        </p>
+
+        <h4 className="check-title">Netshoot Network Capture</h4>
+        <div className="form-row">
+          <SelectField
+            label="Capture scope"
+            error={errors.netshootScope}
+            value={draft.netshootScope}
+            onChange={update('netshootScope')}
+            options={NETSHOOT_SCOPES}
+          />
+          <DurationField
+            label="Capture duration (seconds)"
+            min={NETSHOOT_MIN_DURATION}
+            max={NETSHOOT_MAX_DURATION}
+            error={errors.netshootDuration}
+            value={draft.netshootDuration}
+            onChange={update('netshootDuration')}
+          />
         </div>
 
-        {/* BODY */}
-        <form onSubmit={handleSave}>
-          <div className="settings-card-body">
-            {/* DOWNLOAD PATH SECTION */}
-            <div>
-              <h4 className="settings-section-title">Diagnostic Exports Destination</h4>
-              <label className="field">
-                <span>Download folder</span>
-                <div className="settings-input-group">
-                  <input
-                    type="text"
-                    value={path}
-                    placeholder="Downloads"
-                    onChange={(e) => {
-                      setPath(e.target.value);
-                      setSavedMessage('');
-                    }}
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleChooseFolder}
-                    title="Open system directory picker to choose a folder"
-                  >
-                    Choose folder…
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => handleSelectPreset(DEFAULT_DOWNLOAD_PATH)}
-                    title="Reset to default Downloads folder"
-                  >
-                    Default
-                  </button>
-                </div>
-              </label>
+        <h4 className="check-title">UMF RTI</h4>
+        <div className="form-row">
+          <SelectField
+            label="Domain"
+            error={errors.umfDomain}
+            value={draft.umfDomain}
+            onChange={(value) => update('umfDomain')(Number(value))}
+            options={FALLBACK_UMF_DOMAINS.map((option) => ({
+              value: option.domain,
+              label: `${option.domain} · ${option.label}`,
+            }))}
+          />
+          <DurationField
+            label="Capture duration (seconds)"
+            min={UMF_MIN_DURATION}
+            max={UMF_MAX_DURATION}
+            error={errors.umfDuration}
+            value={draft.umfDuration}
+            onChange={update('umfDuration')}
+          />
+        </div>
 
-              {/* QUICK PRESET CHIPS */}
-              <div style={{ marginTop: '0.5rem' }}>
-                <span
-                  style={{
-                    fontSize: 'var(--eds-font-size-xs)',
-                    color: 'var(--eds-color-gray-500)',
-                    marginRight: '6px',
-                  }}
-                >
-                  Quick presets:
-                </span>
-                <div className="settings-chip-group" style={{ display: 'inline-flex' }}>
-                  {PRESET_PATHS.map((preset) => (
-                    <button
-                      key={preset.value}
-                      type="button"
-                      className={`settings-chip-btn ${path === preset.value ? 'active' : ''}`}
-                      onClick={() => handleSelectPreset(preset.value)}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        <div className="form-row">
+          <SelectField
+            label="Prometheus data from"
+            error={errors.promSince}
+            value={draft.promSince}
+            onChange={update('promSince')}
+            options={PROM_PRESETS}
+          />
+          {/* Empty column: keeps this box the same width as Capture scope. */}
+          <div className="field grow" aria-hidden="true" />
+        </div>
+        <div className="form-row">
+          <SelectField
+            label="Core dumps since"
+            error={errors.coreSince}
+            value={draft.coreSince}
+            onChange={update('coreSince')}
+            options={CORE_PRESETS}
+          />
+          <div className="field grow" aria-hidden="true" />
+        </div>
+      </section>
 
-              {pickerNotice && (
-                <div className="alert alert-warning" style={{ marginTop: '0.75rem' }}>
-                  <span>{pickerNotice}</span>
-                </div>
-              )}
+      {notice && (
+        <div className={`alert ${notice.ok ? 'alert-success' : 'alert-warning'}`} role="status">
+          <strong>{notice.text}</strong>
+        </div>
+      )}
 
-              {/* ALWAYS ASK LOCATION OPTION */}
-              <label className="settings-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={alwaysAsk}
-                  onChange={(e) => setAlwaysAsk(e.target.checked)}
-                />
-                <div className="settings-checkbox-text">
-                  <span className="settings-checkbox-label">
-                    Prompt for save destination on every export (Save As…)
-                  </span>
-                  <span className="settings-checkbox-desc">
-                    When checked, exports open the native file dialog so you can choose a folder for each download.
-                  </span>
-                </div>
-              </label>
-            </div>
-
-            {/* CLINICAL COMPLIANCE PREFERENCES */}
-            <div>
-              <h4 className="settings-section-title">Security &amp; Workstation</h4>
-              <ul className="check-list">
-                <li>
-                  <div>
-                    <div className="check-title">Session Inactivity Lock</div>
-                    <div className="check-detail">
-                      5 minutes timeout (Active collections continue in background)
-                    </div>
-                  </div>
-                  <span className="badge badge-success">Enforced</span>
-                </li>
-                <li>
-                  <div>
-                    <div className="check-title">Cluster Security Profile</div>
-                    <div className="check-detail">
-                      TLS 1.3 · Port 6443 · Dedicated Developer Namespaces
-                    </div>
-                  </div>
-                  <span className="badge badge-purple">Standard</span>
-                </li>
-              </ul>
-            </div>
-
-            {savedMessage && (
-              <div className="alert alert-success" role="status">
-                <strong>Success</strong>
-                <span>{savedMessage}</span>
-              </div>
-            )}
-          </div>
-
-          {/* FOOTER */}
-          <div className="settings-card-footer">
-            {onClose && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={onClose}
-              >
-                Cancel
-              </button>
-            )}
-            <button type="submit" className="btn btn-primary">
-              Save changes
-            </button>
-          </div>
-        </form>
+      <div className="action-row">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={handleReset}
+        >
+          Reset to defaults
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!isDirty || !isValid}>
+          Save changes
+        </button>
       </div>
-    </div>
+    </form>
   );
 };
 

@@ -8,7 +8,6 @@ import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
 import AuditLog from './pages/AuditLog';
 import Settings from './pages/Settings';
-import Help from './pages/Help';
 
 const NAV_ITEMS = [
   {
@@ -83,17 +82,6 @@ const NAV_ITEMS = [
 
 const CORNER_ITEMS = [
   {
-    id: 'help',
-    label: 'Help',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10"></circle>
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-      </svg>
-    ),
-  },
-  {
     id: 'settings',
     label: 'Settings',
     icon: (
@@ -113,7 +101,6 @@ const ALL_PAGES = [
 const Dashboard = ({ user, onSignOut }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const renderActivePage = () => {
     switch (activeTab) {
@@ -130,14 +117,7 @@ const Dashboard = ({ user, onSignOut }) => {
       case 'audit_log':
         return <AuditLog />;
       case 'settings':
-        return (
-          <>
-            <Overview onNavigate={setActiveTab} />
-            <Settings onClose={() => setActiveTab('overview')} />
-          </>
-        );
-      case 'help':
-        return <Help />;
+        return <Settings />;
       default:
         return <Overview />;
     }
@@ -232,18 +212,12 @@ const Dashboard = ({ user, onSignOut }) => {
           <div className="eds-topbar-right">
             <div className="eds-topbar-corner-actions" aria-label="Utility navigation">
               {CORNER_ITEMS.map((item) => {
-                const isActive = item.id === 'settings' ? isSettingsOpen : activeTab === item.id;
+                const isActive = activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     className={`eds-corner-icon-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => {
-                      if (item.id === 'settings') {
-                        setIsSettingsOpen((prev) => !prev);
-                      } else {
-                        setActiveTab(item.id);
-                      }
-                    }}
+                    onClick={() => setActiveTab(item.id)}
                     title={item.label}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
@@ -260,11 +234,6 @@ const Dashboard = ({ user, onSignOut }) => {
           {renderActivePage()}
         </div>
       </main>
-
-      {/* FLOATING SETTINGS CARD */}
-      {isSettingsOpen && (
-        <Settings onClose={() => setIsSettingsOpen(false)} />
-      )}
     </div>
   );
 };

@@ -10,7 +10,8 @@ FastAPI service for the IoMT Analysis Tool. It currently exposes:
 - `GET /api/logs/demo.zip` — simulated package for UI development.
 - `GET /api/logs/export` — standalone Axone system log export in CSV or JSON.
 - `GET /api/umf-rti/domains` — DDS domain options for the UMF RTI capture.
-- `GET /api/core-dumps` — core files on the node, without downloading them.
+- `GET /api/core-dumps` — core/crash dump files on the node and in containers,
+  without downloading them.
 - `GET /api/firewall` — current node firewall snapshot and report.
 - `POST /api/analysis/zip` and `POST /api/analysis/privacy` — error summary and
   PHI/PII scan of a collected package.
@@ -59,29 +60,31 @@ and returned a zip with `manifest.json` and `logs/<namespace>/<pod>/<container>.
 That behavior is preserved. `include_previous=true` also fetches the previous
 instance log for containers whose restart count is greater than zero.
 
-## TShark capture workloads
+## Core and crash dump collection
 
-Selecting the Tshark service in Diagnostics creates a temporary Kubernetes Job
-in `TSHARK_DIAGNOSTICS_NAMESPACE` (default: `iomt-integration`). The Job uses
-`TSHARK_IMAGE` (default: `nicolaka/netshoot:v0.16`) and captures on its own
-`TSHARK_INTERFACE` (default: `eth0`). Override `TSHARK_IMAGE` with an approved
-standalone TShark image if needed; the image must provide `/bin/sh`, `tshark`,
-and `base64`.
+The `core-dumps` service collects from three places. Its optional time filter
+defaults to "any time", which collects everything.
 
-The capture is intentionally limited to the Job Pod's network interface: it
-does not use host networking, host PID access, or privileged mode, and it does
-not imply visibility into other Pods or the whole cluster. A zero-packet result
-is reported as a visibility failure rather than a successful diagnostic. The
-diagnostic ZIP includes `network/tshark-analysis.json` and
-`network/tshark-capture.pcapng`. Captures are limited to 120 seconds, 10,000
-packets, and 6 MiB; completed Jobs are removed after the ZIP is generated.
+| Source | Location in the package |
+|---|---|
+| Node `/var/crash` (every file, recursively) | `core-dumps/var-crash/...` |
+| Node `/var/log/files` (`core.*` and coredump PVC folders) | `core-dumps/var-log-files/...` |
+| `/var/corefiles` in each running application container | `core-dumps/containers/<namespace>/<pod>/<container>/...` |
 
-Apply `kubernetes/network-diagnostics-rbac.yaml` for the backend ServiceAccount
-permissions in the diagnostics namespace. If `TSHARK_DIAGNOSTICS_NAMESPACE` is
-changed, apply equivalent namespaced Job, Pod-list, and Pod-log permissions
-there as well. The Kubernetes client uses the backend's in-cluster
-ServiceAccount or kubeconfig; the Connect screen's host reachability check does
-not select the cluster.
+`core-dumps/core_dumps.json` records each file's origin and checksum, and what
+happened with each container. These are not collected:
+
+- Containers that aren't running (`not_running`), since they can't be exec'd
+  into.
+- Containers without a shell (`no_shell`), such as distroless images. The
+  container also needs `find`, `stat`, `sha256sum` and `cat`.
+- Symlinks, which are listed in the summary and never followed.
+
+The node files need no extra permissions beyond the collector Job. Container
+files need `pods/exec` in every namespace:
+`kubectl apply -f kubernetes/core-dump-rbac.yaml` (read the note in that file
+first). The collector Job creates an empty `/var/crash` on a node that doesn't
+have one. Set `CORE_DUMP_CRASH_DIR` if the crash directory is elsewhere.
 
 ## Directory Structure
 
