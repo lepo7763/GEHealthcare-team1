@@ -83,7 +83,11 @@ def test_netshoot_diagnostics_zip(monkeypatch):
     ) as result:
 
         with zipfile.ZipFile(result) as archive:
-            path = "netshoot/node-a/job-a.zip"
+            path = "netshoot/node-a/capture-1.pcap"
+            print(
+                "NETSHOOT ERRORS:",
+                json.loads(archive.read("manifest.json"))["errors"]
+            )
 
             assert path in archive.namelist()
 
@@ -94,13 +98,9 @@ def test_netshoot_diagnostics_zip(monkeypatch):
             assert manifest["services"][0]["status"] == "done"
             assert path in manifest["collected_files"]
 
-            with zipfile.ZipFile(
-                io.BytesIO(archive.read(path))
-            ) as worker_archive:
-
-                assert worker_archive.read(
-                    "capture-1.pcap"
-                ) == b"test data"
+            assert archive.read(path) == b"test data"
+            assert "netshoot/node-a/manifest.json" in archive.namelist()
+            assert "netshoot/node-a/job-a.zip" not in archive.namelist()
 
     kwargs = mock_collect.call_args.kwargs
 
@@ -139,10 +139,8 @@ def test_netshoot_diagnostics_partial_failure(monkeypatch):
     ) as result:
 
         with zipfile.ZipFile(result) as archive:
-            assert (
-                "netshoot/node-a/job-a.zip"
-                in archive.namelist()
-            )
+            assert "netshoot/node-a/manifest.json" in archive.namelist()
+            assert "netshoot/node-a/job-a.zip" not in archive.namelist()
 
             manifest = json.loads(
                 archive.read("manifest.json")
@@ -219,7 +217,8 @@ def test_netshoot_api_download(monkeypatch, api_client):
     assert response.headers["content-type"] == "application/zip"
 
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        assert "netshoot/node-a/job-a.zip" in archive.namelist()
+        assert "netshoot/node-a/capture-1.pcap" in archive.namelist()
+        assert "netshoot/node-a/job-a.zip" not in archive.namelist()
 
     assert mock_collect.call_args.kwargs["duration_seconds"] == 60
 
@@ -261,7 +260,8 @@ def test_netshoot_api_combined_services(monkeypatch, api_client):
 
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert "logs/example.log" in archive.namelist()
-        assert "netshoot/node-a/job-a.zip" in archive.namelist()
+        assert "netshoot/node-a/manifest.json" in archive.namelist()
+        assert "netshoot/node-a/job-a.zip" not in archive.namelist()
 
         manifest = json.loads(archive.read("manifest.json"))
 

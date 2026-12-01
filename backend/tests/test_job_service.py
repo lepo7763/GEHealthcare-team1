@@ -13,10 +13,12 @@ from app.network_diagnostics.artifact_packaging import (
     create_capture_archive,
 )
 
-from app.network_diagnostics.artifact_upload import (upload_capture_archive,)
 
+from app.network_diagnostics import job_service
+from app.network_diagnostics.artifact_upload import (upload_capture_archive,)
 from app.network_diagnostics.artifact_receiver import artifact_router
 
+from app.log_collection.progress import CollectionCancelled
 from kubernetes.client.exceptions import ApiException
 
 from fastapi import FastAPI
@@ -25,6 +27,7 @@ from fastapi.testclient import TestClient
 
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from pathlib import Path
 
 import json
 import pytest
@@ -822,7 +825,6 @@ def test_summarize_excludes_missing_pcap(tmp_path):
 
 
 def test_run_capture_session_creates_manifest(tmp_path, monkeypatch):
-    from pathlib import Path
     from types import SimpleNamespace
 
     targets = [
@@ -1657,3 +1659,108 @@ def test_schedule_capture_jobs_respects_scope(
     assert mock_submit.call_args.kwargs["duration_seconds"] == 15
     assert jobs["test-node"]["targets"] == submitted_targets
     mock_submit.assert_called_once()
+
+def test_schedule_capture_jobs_cancelled_cleanup(monkeypatch):
+    core = Mock()
+    batch = Mock()
+
+    targets = {
+        "node-A": [
+            {"name": "pod-a", "host_network": False}
+        ],
+        "node-B": [
+            {"name": "pod-b", "host_network": False}
+        ],
+    }
+
+    mock_submit = Mock(return_value="job-A")
+
+    monkeypatch.setattr(
+        job_service,
+        "discover_targets_across_namespaces",
+        Mock(return_value=targets),
+    )
+
+    monkeypatch.setattr(
+        job_service,
+        "submit_netshoot_job",
+        mock_submit,
+    )
+
+    checks = 0
+
+    def cancel_after_first_job():
+        nonlocal checks
+        checks += 1
+
+        if checks == 3:
+            raise CollectionCancelled()
+
+    with pytest.raises(CollectionCancelled):
+        schedule_capture_jobs(
+            core_api=core,
+            batch_api=batch,
+            namespaces=["iomt-dev-1"],
+            check_cancelled=cancel_after_first_job,
+        )
+
+    assert mock_submit.call_count == 1
+
+    batch.delete_namespaced_job.assert_called_once_with(
+        name="job-A",
+        namespace="iomt-integration",
+        propagation_policy="Foreground",
+        _request_timeout=10,
+    )
+
+def test_capture_files_use_pod_names(tmp_path):
+    targets = [
+        {
+            "name": "http-test-1",
+            "namespace": "iomt-dev-1",
+            "uid": "uid-1",
+        },
+        {
+            "name": "http-test-1",
+            "namespace": "iomt-dev-2",
+            "uid": "uid-2",
+        },
+        {
+            "name": "host-network",
+            "namespace": "(host)",
+            "uid": "host:node-a",
+            "host_network": True,
+        },
+    ]
+
+    resolver = Mock(side_effect=[1001, 1002])
+    popen = Mock(
+        side_effect=[
+            SimpleNamespace(pid=2001),
+            SimpleNamespace(pid=2002),
+            SimpleNamespace(pid=2003),
+        ]
+    )
+
+    result = start_capture_processes(
+        targets,
+        str(tmp_path),
+        resolver=resolver,
+        popen_factory=popen,
+    )
+
+    filenames = [
+        Path(capture["pcap_path"]).name
+        for capture in result["running"]
+    ]
+
+    assert filenames == [
+        "iomt-dev-1__http-test-1.pcap",
+        "iomt-dev-2__http-test-1.pcap",
+        "host-network.pcap",
+    ]
+
+    assert len(result["running"]) == 3
+    assert result["unavailable"] == []
+    assert resolver.call_count == 2
+    assert popen.call_count == 3

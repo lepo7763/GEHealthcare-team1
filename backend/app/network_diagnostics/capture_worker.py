@@ -4,6 +4,7 @@ import os
 import signal
 import time 
 import struct
+import re
 
 from collections.abc import Callable
 from pathlib import Path
@@ -124,14 +125,30 @@ def start_capture_processes(
 
     running = []
     unavailable = []
+    used_names = set()
 
     for index, target in enumerate(targets, start=1):
         try:
             # Resolve immediately before launching the capture.
             pid = resolve_capture_pid(target, resolver)
 
-            pcap_path = capture_dir / f"capture-{index}.pcap"
-            log_path = capture_dir / f"capture-{index}.log"
+            if target.get("host_network", False):
+                filename = "host-network"
+            else:
+                namespace = target["namespace"]
+                pod_name = target["name"]
+
+                for value in (namespace, pod_name):
+                    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", value):
+                        raise ValueError("Invalid Kubernetes target name")
+
+                filename = f"{namespace}__{pod_name}"
+
+            if filename in used_names:
+                raise ValueError(f"Duplicate capture target: {filename}")
+
+            pcap_path = capture_dir / f"{filename}.pcap"
+            log_path = capture_dir / f"{filename}.log"
 
             command = build_tcpdump_command(
                 pid, str(pcap_path)
@@ -155,6 +172,8 @@ def start_capture_processes(
                 "log_path": str(log_path),
                 "process": process,
             })
+
+            used_names.add(filename)
 
         except (
             ValueError,

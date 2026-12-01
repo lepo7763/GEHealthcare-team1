@@ -2,6 +2,8 @@ import json
 import subprocess
 import logging
 
+
+from typing import Callable
 from kubernetes import client
 from app.network_diagnostics.runtime_discovery import (
     find_ready_sandbox_id,
@@ -352,6 +354,7 @@ def schedule_capture_jobs(
     namespaces: list[str] | None,
     duration_seconds: int = 60,
     scope: str = "both",
+    check_cancelled: Callable[[], None] | None = None,
 ) -> dict:
     """Schedule one Job per node, rolling back on partial failure."""
 
@@ -369,7 +372,13 @@ def schedule_capture_jobs(
     created_job_names = []
 
     try:
+        if check_cancelled:
+            check_cancelled()
+
         for node_name, targets in targets_by_node.items():
+            if check_cancelled:
+                check_cancelled()
+
             job_name = submit_netshoot_job(
                 batch_api=batch_api,
                 node_name=node_name,
@@ -384,7 +393,10 @@ def schedule_capture_jobs(
                 "targets": targets,
             }
 
-    except Exception:
+            if check_cancelled:
+                check_cancelled()
+
+    except BaseException:
         cleanup_failures = []
 
         # Reverse order: clean up the most recently created Jobs first.

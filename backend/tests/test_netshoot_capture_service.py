@@ -15,6 +15,7 @@ from app.network_diagnostics.schemas import NetshootCollectionParams
 from kubernetes.client.exceptions import ApiException
 from app.network_diagnostics.capture_service import (wait_for_archive, collect_worker_archive, collect_worker_archives, cleanup_capture_jobs, collect_netshoot_captures)
 from app.network_diagnostics.capture_service import retrieve_capture_archive
+from app.log_collection.progress import CollectionCancelled
 
 from threading import Barrier
 
@@ -533,3 +534,53 @@ def test_netshoot_collection_params_invalid(duration):
         NetshootCollectionParams(
             netshoot_duration_seconds=duration
         )
+
+def test_wait_for_archive_cancelled():
+    core = Mock()
+
+    def cancel():
+        raise CollectionCancelled()
+
+    with pytest.raises(CollectionCancelled):
+        wait_for_archive(
+            core,
+            "worker-abc",
+            check_cancelled=cancel,
+        )
+
+    core.read_namespaced_pod.assert_not_called()
+
+def test_collect_netshoot_captures_cancel_cleanup(
+    monkeypatch, tmp_path
+):
+    core = Mock()
+    batch = Mock()
+
+    jobs = {
+        "node-a": {"job_name": "job-a"},
+        "node-b": {"job_name": "job-b"},
+    }
+
+    monkeypatch.setattr(
+        capture_service,
+        "schedule_capture_jobs",
+        Mock(return_value=jobs),
+    )
+
+    monkeypatch.setattr(
+        capture_service,
+        "collect_worker_archives",
+        Mock(side_effect=CollectionCancelled()),
+    )
+
+    with pytest.raises(CollectionCancelled):
+        collect_netshoot_captures(
+            core,
+            batch,
+            ["iomt-dev-1"],
+            tmp_path,
+            duration_seconds=30,
+            check_cancelled=Mock(),
+        )
+
+    assert batch.delete_namespaced_job.call_count == 2

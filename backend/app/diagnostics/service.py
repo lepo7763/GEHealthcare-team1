@@ -424,34 +424,65 @@ def _collect_netshoot(
                         params.netshoot_duration_seconds
                     ),
                     scope = params.netshoot_scope,
+                    check_cancelled = tracker.check_cancelled,
                 )
             )
 
             for node, archive in archives.items():
-                archive_name = (
-                    f"netshoot/{node}/{archive.name}"
-                )
+                # Open the temporary ZIP downloaded from the Netshoot worker.
+                with zipfile.ZipFile(archive, "r") as worker_zip:
+                    seen = set()
 
-                zf.write(
-                    archive,
-                    arcname=archive_name,
-                    compress_type=zipfile.ZIP_STORED,
-                )
+                    for entry in worker_zip.infolist():
+                        tracker.check_cancelled()
 
-                files.append(archive_name)
-                manifest.collected_files.append(
-                    archive_name
-                )
+                        if entry.is_dir():
+                            continue
 
-            for node, error in errors.items():
-                failures.append(
-                    f"Node {node}: {error}"
-                )
+                        filename = entry.filename
 
-            for job, error in cleanup_errors.items():
-                failures.append(
-                    f"Cleanup failed for Job {job}: {error}"
-                )
+                        # Reject unsafe paths and duplicate filenames.
+                        if (
+                            not filename
+                            or filename in (".", "..")
+                            or "/" in filename
+                            or "\\" in filename
+                            or filename in seen
+                        ):
+                            raise NetshootCaptureError(
+                                f"Invalid Netshoot archive filename: {filename}"
+                            )
+
+                        seen.add(filename)
+
+                        # Organize the contents by Kubernetes node.
+                        archive_name = f"netshoot/{node}/{filename}"
+
+                        # Stream each file into the final diagnostic ZIP.
+                        with worker_zip.open(entry) as source:
+                            with zf.open(
+                                archive_name,
+                                "w",
+                                force_zip64=True,
+                            ) as destination:
+                                shutil.copyfileobj(
+                                    source,
+                                    destination,
+                                    length=1024 * 1024,
+                                )
+
+                        files.append(archive_name)
+                        manifest.collected_files.append(archive_name)
+
+        for node, error in errors.items():
+            failures.append(
+                f"Node {node}: {error}"
+            )
+
+        for job, error in cleanup_errors.items():
+            failures.append(
+                f"Cleanup failed for Job {job}: {error}"
+            )
 
     except Exception as exc:
         failures.append(

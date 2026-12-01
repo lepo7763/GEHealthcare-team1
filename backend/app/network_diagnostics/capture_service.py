@@ -6,6 +6,7 @@ from kubernetes.client.exceptions import ApiException
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
 from .job_service import schedule_capture_jobs
+from typing import Callable
 
 import base64
 import hashlib
@@ -30,6 +31,7 @@ def wait_for_worker_pod(
     job_name: str,
     timeout_seconds: int = 60,
     poll_interval: float = 1.0,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> str:
     """Find the worker Pod belonging to a Netshoot Job."""
 
@@ -38,6 +40,10 @@ def wait_for_worker_pod(
     selector = f"batch.kubernetes.io/job-name={job_name}"
 
     while monotonic() < deadline:
+
+        if check_cancelled:
+            check_cancelled()
+
         response = core_api.list_namespaced_pod(
             namespace=DIAGNOSTICS_NAMESPACE,
             label_selector=selector,
@@ -46,6 +52,8 @@ def wait_for_worker_pod(
 
         for pod in response.items:
             if pod.status.phase == "Running":
+                if check_cancelled:
+                    check_cancelled()
                 return pod.metadata.name
 
             if pod.status.phase in ("Failed", "Succeeded"):
@@ -65,12 +73,16 @@ def wait_for_archive(
     pod_name: str,
     timeout_seconds: int = 180,
     poll_interval: float = 1.0,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> None:
     """Wait until the worker signals that its ZIP is ready."""
 
     deadline = monotonic() + timeout_seconds
 
     while monotonic() < deadline:
+        if check_cancelled:
+            check_cancelled()
+
         pod = core_api.read_namespaced_pod(
             name=pod_name,
             namespace=DIAGNOSTICS_NAMESPACE,
@@ -105,6 +117,8 @@ def wait_for_archive(
                 )
 
                 if output.strip() == "NETSHOOT_ARCHIVE_READY":
+                    if check_cancelled:
+                        check_cancelled()
                     return
 
             except ApiException as exc:
@@ -153,6 +167,7 @@ def retrieve_capture_archive(
     max_bytes: int = MAX_ARCHIVE_BYTES,
     chunk_bytes: int = CHUNK_BYTES,
     timeout_seconds: int = 300,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> Path:
     """Retrieve and validate a completed capture archive."""
 
@@ -202,6 +217,8 @@ def retrieve_capture_archive(
             temporary_path = Path(temporary.name)
 
             for offset in range(0, archive_size, chunk_bytes):
+                if check_cancelled:
+                    check_cancelled()
 
                 if monotonic() >= deadline:
                     raise NetshootCaptureError(
@@ -257,6 +274,8 @@ def retrieve_capture_archive(
                 raise NetshootCaptureError(
                     "Archive contains corrupted files"
                 )
+        if check_cancelled:
+            check_cancelled()
 
         temporary_path.replace(destination)
 
@@ -276,24 +295,33 @@ def collect_worker_archive(
     job_name: str,
     destination: Path,
     duration_seconds: int,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> Path:
     """Collect the completed ZIP from a single Netshoot Job."""
+
+    cancel_kwargs = (
+        {"check_cancelled": check_cancelled}
+        if check_cancelled is not None else {}
+    )
 
     pod_name = wait_for_worker_pod(
         core_api,
         job_name,
+        **cancel_kwargs,
     )
 
     wait_for_archive(
         core_api,
         pod_name,
         timeout_seconds=duration_seconds + 120,
+        **cancel_kwargs,
     )
 
     return retrieve_capture_archive(
         core_api,
         pod_name,
         destination,
+        **cancel_kwargs,
     )
 
 def collect_worker_archive_independent(
@@ -301,6 +329,7 @@ def collect_worker_archive_independent(
     job_name: str,
     destination: Path,
     duration_seconds: int,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> Path:
     """Collect a worker archive using an independent API client."""
 
@@ -315,6 +344,10 @@ def collect_worker_archive_independent(
             job_name,
             destination,
             duration_seconds,
+            **(
+                {"check_cancelled": check_cancelled}
+                if check_cancelled is not None else{}
+            ),
         )
 
 def collect_worker_archives(
@@ -322,6 +355,7 @@ def collect_worker_archives(
     jobs_by_node: dict,
     destination_dir: Path,
     duration_seconds: int,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Path], dict[str, str]]:
     """Retrieve archives from scheduled workers concurrently."""
 
@@ -345,17 +379,27 @@ def collect_worker_archives(
         for node_name, job in jobs_by_node.items():
             job_name = job["job_name"]
 
+            if check_cancelled:
+                check_cancelled()
             future = executor.submit(
                 collect_worker_archive_independent,
                 configuration,
                 job_name,
                 destination_dir / f"{job_name}.zip",
                 duration_seconds,
+                **(
+                    {"check_cancelled": check_cancelled}
+                    if check_cancelled is not None else {}
+                ),
             )
 
             futures[future] = node_name
 
         for future in as_completed(futures):
+
+            if check_cancelled:
+                check_cancelled()
+
             node_name = futures[future]
 
             try:
@@ -416,6 +460,7 @@ def collect_netshoot_captures(
     destination_dir: Path,
     duration_seconds: int = 30,
     scope: str = "both",
+    check_cancelled: Callable[[], None] | None = None,
 ) -> tuple[
     dict[str, Path],
     dict[str, str],
@@ -429,6 +474,7 @@ def collect_netshoot_captures(
         namespaces=namespaces,
         duration_seconds=duration_seconds,
         scope = scope,
+        check_cancelled = check_cancelled,
     )
 
     if not jobs_by_node:
@@ -442,6 +488,7 @@ def collect_netshoot_captures(
             jobs_by_node,
             destination_dir,
             duration_seconds,
+            check_cancelled = check_cancelled,
         )
 
     finally:
