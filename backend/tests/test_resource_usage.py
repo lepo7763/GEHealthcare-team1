@@ -62,6 +62,13 @@ def test_component_for_unknown_pod_uses_app_label_then_name():
     assert component_for("netshoot-diagnostics-abc", None) == "Netshoot capture"
 
 
+def test_component_for_collector_jobs():
+    # Label set by each collector's Job (`app: <job_prefix>`), or the pod name prefix.
+    assert component_for("x", {"app": "core-dump-collector"}) == "Core dump collection"
+    assert component_for("firewall-collector-1a2b-xyz", {}) == "Firewall collection"
+    assert component_for("prometheus-collector-9f-abc", None) == "Prometheus collection"
+
+
 class _FakeCore:
     def list_namespaced_pod(self, ns, **_):
         return SimpleNamespace(

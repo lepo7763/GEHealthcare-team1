@@ -23,6 +23,9 @@ _COMPONENTS = {
     "iomt-backend": "Backend",
     "netshoot-diagnostics": "Netshoot capture",
     "umf-rti-capture": "UMF RTI capture",
+    "core-dump-collector": "Core dump collection",
+    "firewall-collector": "Firewall collection",
+    "prometheus-collector": "Prometheus collection",
 }
 
 
