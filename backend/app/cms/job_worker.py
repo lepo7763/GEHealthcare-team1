@@ -1,14 +1,33 @@
 """CMS snapshot collection worker running inside Kubernetes."""
-
+import json
 import os
 import time
 from pathlib import Path
+import signal
+import threading
+
+class CmsWorkerCancelled(RuntimeError):
+    """Raised when Kubernetes requests worker termination"""
 
 from app.cms.service import collect_snapshot
 
 
 def main() -> int:
     """Collect a CMS snapshot and expose it for retrieval."""
+
+    # Remember when Kubernetes asks this worker to terminate.
+    stop_requested = threading.Event()
+
+    def handle_sigterm(signum, frame):
+        stop_requested.set()
+
+    signal.signal(signal.SIGTERM, handle_sigterm)
+
+    def check_cancelled():
+        if stop_requested.is_set():
+            raise CmsWorkerCancelled(
+                "CMS worker termination requested"
+            )
 
     # Read collection settings passed by the Kubernetes Job.
     start = os.environ["CMS_START_DATETIME"]
@@ -29,11 +48,52 @@ def main() -> int:
 
     snapshot_path = output_dir / "snapshot.zip"
 
+    def record_snapshot_name(filename: str) -> None:
+        """Expose the snapshot name for later cleanup."""
+
+        name_path = output_dir / "snapshot_name.txt"
+
+        name_path.write_text(
+            filename + "\n",
+            encoding="utf-8",
+        )
+
+        print(
+            f"CMS_SNAPSHOT_NAMED:{filename}",
+            flush=True,
+        )
+
+
     # Reuse our existing CMS collection implementation.
-    collect_snapshot(
-        start_datetime=start,
-        end_datetime=end,
-        destination=snapshot_path,
+    # Preserve any server-side CMS cleanup warnings.
+    cleanup_warnings = []
+
+
+    try:
+        collect_snapshot(
+            start_datetime=start,
+            end_datetime=end,
+            destination=snapshot_path,
+            on_cleanup_warning=cleanup_warnings.append,
+            check_cancelled=check_cancelled,
+            on_snapshot_named = record_snapshot_name,
+        )
+    except CmsWorkerCancelled:
+        for warning in cleanup_warnings:
+            print(warning, flush=True)
+
+        print(
+            "CMS worker cancelled; snapshot cleanup attempted",
+            flush=True,
+        )
+        return 143
+
+    # Save the warnings for FastAPI to retrieve.
+    warnings_path = output_dir / "cleanup_warnings.json"
+
+    warnings_path.write_text(
+        json.dumps(cleanup_warnings),
+        encoding="utf-8",
     )
 
     # Signal to FastAPI that the snapshot is ready.
@@ -45,7 +105,7 @@ def main() -> int:
     )
 
     # Keep the worker running while FastAPI retrieves the archive.
-    time.sleep(grace_seconds)
+    stop_requested.wait(grace_seconds)
 
     return 0
 

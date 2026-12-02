@@ -258,6 +258,8 @@ def collect_diagnostics(
                     collect_cms_into(
                         zf,
                         manifest,
+                        core,
+                        batch,
                         cms_start_datetime,
                         cms_end_datetime,
                     )

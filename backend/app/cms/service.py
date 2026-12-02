@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from typing import Callable
+from urllib.error import HTTPError
 
 
 DEFAULT_CMS_URL = (
@@ -49,7 +50,7 @@ def generate_snapshot(start_datetime: str, end_datetime: str) -> str:
     with urlopen(request, timeout=60) as response:
         return response.read().decode("utf-8")
 
-def download_snapshot(filename: str, destination: Path) -> Path:
+def download_snapshot(filename: str, destination: Path, check_cancelled: Callable[[], None] | None = None,) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+\.zip", filename):
         raise ValueError("Invalid CMS snapshot filename")
 
@@ -59,9 +60,18 @@ def download_snapshot(filename: str, destination: Path) -> Path:
     destination = Path(destination)
 
     try:
-        with urlopen(request, timeout=300) as response:
+        with urlopen(request, timeout=60) as response:
             with destination.open("wb") as output:
-                shutil.copyfileobj(response, output, length=1024 * 1024)
+                while True:
+                    if check_cancelled:
+                        check_cancelled()
+
+                    chunk = response.read(1024 * 1024)
+
+                    if not chunk:
+                        break
+
+                    output.write(chunk)
     except Exception:
         destination.unlink(missing_ok=True)
         raise
@@ -82,16 +92,46 @@ def delete_snapshot(filename: str) -> None:
                 f"Unexpected CMS deletion status: {response.status}"
             )
 
+def delete_snapshot_with_retry(
+    filename: str,
+    timeout_seconds: int = 75,
+    poll_interval: int = 3,
+) -> None:
+    """Retry deletion while a CMS snapshot is still being generated."""
+
+    deadline = time.monotonic() + timeout_seconds
+
+    while True:
+        try:
+            delete_snapshot(filename)
+            return
+
+        except HTTPError as exc:
+            # Only retry 404: CMS may not have created the file yet.
+            if exc.code != 404:
+                raise
+
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"CMS snapshot {filename} "
+                    "never became available for deletion"
+                ) from exc
+
+            time.sleep(poll_interval)
+
 def wait_for_snapshot(
     filename: str,
     timeout_seconds: int = 180,
     poll_interval: int = 3,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> None:
 
     deadline = time.monotonic() + timeout_seconds
 
     while time.monotonic() < deadline:
 
+        if check_cancelled:
+            check_cancelled()
         snapshots = list_snapshots()
 
         if filename in snapshots:
@@ -109,6 +149,8 @@ def collect_snapshot(
     end_datetime: str,
     destination: Path,
     on_cleanup_warning: Callable[[str], None] | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+    on_snapshot_named: Callable[[str], None] | None = None,
 ) -> Path:
 
     # 1. Request a new snapshot from CMS
@@ -129,7 +171,11 @@ def collect_snapshot(
 
     def cleanup_server_snapshot(preserve_original_error=False):
         try:
-            delete_snapshot(filename)
+            # Record the exact CMS-generated filename before waiting.
+            if on_snapshot_named:
+                on_snapshot_named(filename)
+                
+            delete_snapshot_with_retry(filename)
         except Exception as exc:
             logging.exception(
                 "Failed to delete CMS snapshot: %s", filename
@@ -149,14 +195,28 @@ def collect_snapshot(
                 raise
 
     try:
-        # Wait for CMS to finish generating the snapshot
-        wait_for_snapshot(filename)
+        if check_cancelled:
+            check_cancelled()
 
-        # Download the snapshot
-        download_snapshot(filename, destination)
+            wait_for_snapshot(
+                filename,
+                check_cancelled=check_cancelled,
+            )
+
+            download_snapshot(
+                filename,
+                destination,
+                check_cancelled=check_cancelled,
+            )
+        else:
+            wait_for_snapshot(filename)
+            download_snapshot(filename, destination)
 
         # Verify the downloaded ZIP
         with zipfile.ZipFile(destination, "r") as archive:
+            if check_cancelled:
+                check_cancelled()
+
             bad_file = archive.testzip()
 
             if bad_file is not None:
