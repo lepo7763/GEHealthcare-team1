@@ -2,7 +2,7 @@
 
 import os
 
-from app.cms.service import delete_snapshot
+from app.cms.service import delete_snapshot_with_retry
 
 
 def main() -> int:
@@ -12,7 +12,7 @@ def main() -> int:
 
     # The existing service validates the filename
     # and sends the DELETE request to CMS.
-    delete_snapshot(filename)
+    delete_snapshot_with_retry(filename)
 
     print(
         f"CMS_SNAPSHOT_DELETED:{filename}",

@@ -18,7 +18,7 @@ def test_cleanup_worker_success(monkeypatch):
 
     monkeypatch.setattr(
         cleanup_worker,
-        "delete_snapshot",
+        "delete_snapshot_with_retry",
         fake_delete,
     )
 
@@ -47,7 +47,7 @@ def test_cleanup_worker_failed_deletion(monkeypatch):
 
     monkeypatch.setattr(
         cleanup_worker,
-        "delete_snapshot",
+        "delete_snapshot_with_retry",
         fake_delete,
     )
 

@@ -153,3 +153,56 @@ def test_reconciliation_preserves_failed_record(
 
     # Kubernetes cleanup still runs after CMS deletion fails.
     delete.assert_called_once()
+
+def test_trigger_skips_when_no_snapshots(monkeypatch):
+    monkeypatch.setattr(
+        reconciliation,
+        "list_pending_snapshots",
+        lambda: [],
+    )
+
+    assert reconciliation.trigger_cms_reconciliation(
+        Mock(),
+        Mock(),
+    ) is False
+
+def test_trigger_does_not_start_overlapping_cleanup(
+    monkeypatch,
+):
+    from threading import Event
+
+    started = Event()
+    release = Event()
+
+    monkeypatch.setattr(
+        reconciliation,
+        "list_pending_snapshots",
+        lambda: ["SerialUnknown_test.zip"],
+    )
+
+    def fake_reconcile(core_api, batch_api):
+        started.set()
+        release.wait(timeout=3)
+
+    monkeypatch.setattr(
+        reconciliation,
+        "reconcile_pending_cms_snapshots",
+        fake_reconcile,
+    )
+
+    try:
+        assert reconciliation.trigger_cms_reconciliation(
+            Mock(),
+            Mock(),
+        ) is True
+
+        assert started.wait(timeout=2)
+
+        # The first reconciliation is still running.
+        assert reconciliation.trigger_cms_reconciliation(
+            Mock(),
+            Mock(),
+        ) is False
+
+    finally:
+        release.set()

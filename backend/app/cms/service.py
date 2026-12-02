@@ -151,6 +151,7 @@ def collect_snapshot(
     on_cleanup_warning: Callable[[str], None] | None = None,
     check_cancelled: Callable[[], None] | None = None,
     on_snapshot_named: Callable[[str], None] | None = None,
+    on_snapshot_deleted: Callable[[str], None] | None = None,
 ) -> Path:
 
     # 1. Request a new snapshot from CMS
@@ -169,13 +170,18 @@ def collect_snapshot(
 
     destination = Path(destination)
 
-    def cleanup_server_snapshot(preserve_original_error=False):
+    def cleanup_server_snapshot(preserve_original_error=False, retry_seconds = 75,):
         try:
-            # Record the exact CMS-generated filename before waiting.
-            if on_snapshot_named:
-                on_snapshot_named(filename)
-                
-            delete_snapshot_with_retry(filename)
+            delete_snapshot_with_retry(filename, timeout_seconds = retry_seconds)
+            # Notify the worker only after CMS confirms deletion.
+            if on_snapshot_deleted is not None:
+                try:
+                    on_snapshot_deleted(filename)
+                except Exception:
+                    logging.exception(
+                        "Could not record deletion of CMS snapshot %s",
+                        filename,
+                    )
         except Exception as exc:
             logging.exception(
                 "Failed to delete CMS snapshot: %s", filename
@@ -195,6 +201,10 @@ def collect_snapshot(
                 raise
 
     try:
+
+         # Record the filename immediately after CMS provides it.
+        if on_snapshot_named:
+            on_snapshot_named(filename)
         if check_cancelled:
             check_cancelled()
 
@@ -229,7 +239,7 @@ def collect_snapshot(
         destination.unlink(missing_ok=True)
 
         # Attempt server-side cleanup without hiding the original error
-        cleanup_server_snapshot(preserve_original_error=True)
+        cleanup_server_snapshot(preserve_original_error=True, retry_seconds = 6)
         raise
 
     else:

@@ -344,3 +344,195 @@ def test_capture_snapshot_name_during_termination(monkeypatch):
     record_name.assert_called_once_with(
         "SerialUnknown_test.zip"
     )
+
+def test_reconciliation_starts_after_job_deletion(
+    monkeypatch, tmp_path
+):
+    from unittest.mock import Mock
+    from app.cms import reconciliation_service
+
+    events = []
+
+    monkeypatch.setattr(
+        collection_service,
+        "ensure_no_cms_workers",
+        lambda *args: None,
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "submit_cms_job",
+        lambda **kwargs: "cms-diagnostics-test",
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_worker_pod",
+        lambda *args, **kwargs: "cms-pod-test",
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_archive",
+        lambda *args, **kwargs: None,
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "retrieve_cms_archive",
+        lambda *args, **kwargs: tmp_path / "snapshot.zip",
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "delete_cms_job",
+        lambda *args, **kwargs: events.append("delete"),
+    )
+
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_job_deleted",
+        lambda *args, **kwargs: events.append("deleted"),
+    )
+
+    monkeypatch.setattr(
+        reconciliation_service,
+        "trigger_cms_reconciliation",
+        lambda *args: events.append("reconcile"),
+    )
+
+    collection_service.collect_cms_job_archive(
+        Mock(),
+        Mock(),
+        "2026-12-01T14:00:00.000",
+        "2026-12-01T14:15:00.000",
+        tmp_path / "snapshot.zip",
+    )
+
+    assert events == [
+        "delete",
+        "deleted",
+        "reconcile",
+    ]
+
+def test_cleanup_warning_records_pending_snapshot(
+    monkeypatch, tmp_path
+):
+    from unittest.mock import Mock
+    from app.cms import reconciliation_service
+
+    monkeypatch.setattr(
+        collection_service,
+        "ensure_no_cms_workers",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "submit_cms_job",
+        Mock(return_value="cms-test"),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_worker_pod",
+        Mock(return_value="cms-pod-test"),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_archive",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "retrieve_cms_archive",
+        Mock(return_value=tmp_path / "snapshot.zip"),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "read_cms_cleanup_warnings",
+        Mock(return_value=["CMS cleanup failed"]),
+    )
+
+    record_pending = Mock()
+
+    monkeypatch.setattr(
+        collection_service,
+        "record_pending_cms_job_snapshots",
+        record_pending,
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "delete_cms_job",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        collection_service,
+        "wait_for_cms_job_deleted",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        reconciliation_service,
+        "trigger_cms_reconciliation",
+        Mock(),
+    )
+
+    warnings = []
+
+    result = collection_service.collect_cms_job_archive(
+        Mock(),
+        Mock(),
+        "2026-12-01T14:00:00.000",
+        "2026-12-01T14:15:00.000",
+        tmp_path / "snapshot.zip",
+        on_cleanup_warning=warnings.append,
+    )
+
+    assert result == tmp_path / "snapshot.zip"
+    assert warnings == ["CMS cleanup failed"]
+    record_pending.assert_called_once()
+
+def test_confirmed_deletion_clears_pending_record(
+    monkeypatch, tmp_path
+):
+    from unittest.mock import Mock
+
+    from app.cms.pending_cleanup import (
+        record_pending_snapshot,
+        list_pending_snapshots,
+    )
+
+    monkeypatch.setenv("IOMT_WORK_DIR", str(tmp_path))
+
+    filename = "SerialUnknown_test.zip"
+
+    record_pending_snapshot(filename)
+
+    core_api = Mock()
+
+    core_api.read_namespaced_pod_log.return_value = (
+        f"CMS_SNAPSHOT_NAMED:{filename}\n"
+        f"CMS_SNAPSHOT_DELETED:{filename}\n"
+    )
+
+    # A confirmed deletion should not be treated
+    # as an outstanding snapshot.
+    result = collection_service.read_cms_snapshot_name(
+        core_api,
+        "cms-test-pod",
+    )
+
+    assert result is None
+    assert list_pending_snapshots() == []
+
+    # Checking the same worker again must not
+    # recreate its pending-cleanup record.
+    pod = Mock()
+    pod.metadata.name = "cms-test-pod"
+
+    core_api.list_namespaced_pod.return_value.items = [pod]
+
+    collection_service.record_pending_cms_job_snapshots(
+        core_api,
+        "cms-test-job",
+    )
+
+    assert list_pending_snapshots() == []

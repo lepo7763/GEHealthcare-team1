@@ -63,6 +63,14 @@ def main() -> int:
             flush=True,
         )
 
+    def record_snapshot_deleted(filename: str) -> None:
+        """Report a confirmed server-side snapshot deletion."""
+
+        print(
+            f"CMS_SNAPSHOT_DELETED:{filename}",
+            flush=True,
+        )
+
 
     # Reuse our existing CMS collection implementation.
     # Preserve any server-side CMS cleanup warnings.
@@ -77,6 +85,7 @@ def main() -> int:
             on_cleanup_warning=cleanup_warnings.append,
             check_cancelled=check_cancelled,
             on_snapshot_named = record_snapshot_name,
+            on_snapshot_deleted=record_snapshot_deleted,
         )
     except CmsWorkerCancelled:
         for warning in cleanup_warnings:

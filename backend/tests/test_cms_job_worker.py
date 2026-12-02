@@ -31,6 +31,7 @@ def test_worker_records_cleanup_warning(tmp_path, monkeypatch):
         on_cleanup_warning=None,
         check_cancelled = None,
         on_snapshot_named = None,
+        on_snapshot_deleted = None,
     ):
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr("example.log", "CMS test data")

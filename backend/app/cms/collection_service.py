@@ -8,7 +8,7 @@ from app.cms.job_service import DIAGNOSTICS_NAMESPACE
 from app.cms.archive_service import CmsCollectionError
 from pathlib import Path
 from typing import Callable
-from app.cms.pending_cleanup import (validate_snapshot_name, record_pending_snapshot,)
+from app.cms.pending_cleanup import (validate_snapshot_name, record_pending_snapshot, remove_pending_snapshot,)
 
 from kubernetes import client
 
@@ -140,6 +140,16 @@ def read_cms_snapshot_name(
 
     # Search for the filename recorded by job_worker.py.
     for line in reversed(logs.splitlines()):
+        if line.startswith("CMS_SNAPSHOT_DELETED:"):
+            filename = line.split(":", 1)[1].strip()
+
+            validate_snapshot_name(filename)
+
+            # CMS confirmed deletion. Clear any stale record.
+            remove_pending_snapshot(filename)
+
+            return None
+        
         if line.startswith("CMS_SNAPSHOT_NAMED:"):
             filename = line.split(":", 1)[1].strip()
 
@@ -228,20 +238,43 @@ def collect_cms_job_archive(
             check_cancelled=check_cancelled,
         )
 
-        if on_cleanup_warning is not None:
-            try:
-                warnings = read_cms_cleanup_warnings(
-                    core_api,
-                    pod_name,
-                )
-            except Exception as exc:
-                # Keep the valid archive even if warning retrieval fails.
+        # Read server-side cleanup warnings even when no
+        # warning callback was supplied.
+        try:
+            warnings = read_cms_cleanup_warnings(
+                core_api,
+                pod_name,
+            )
+
+        except Exception as exc:
+            logging.warning(
+                "Could not verify CMS cleanup status: %s",
+                exc,
+            )
+
+            if on_cleanup_warning is not None:
                 on_cleanup_warning(
                     f"Could not verify CMS cleanup status: {exc}"
                 )
-            else:
-                for warning in warnings:
+
+        else:
+            for warning in warnings:
+                if on_cleanup_warning is not None:
                     on_cleanup_warning(warning)
+
+            if warnings:
+                # The archive was collected, but its server-side
+                # snapshot may still require deletion.
+                try:
+                    record_pending_cms_job_snapshots(
+                        core_api,
+                        job_name,
+                    )
+                except Exception:
+                    logging.exception(
+                        "Could not preserve CMS cleanup record for %s",
+                        job_name,
+                    )
 
         if check_cancelled:
             check_cancelled()
@@ -275,6 +308,22 @@ def collect_cms_job_archive(
                 job_name,
                 capture_pending = not collection_completed,
             )
+
+            # Start deferred cleanup without blocking the collection.
+            try:
+                from app.cms.reconciliation_service import (
+                    trigger_cms_reconciliation,
+                )
+
+                trigger_cms_reconciliation(
+                    core_api,
+                    batch_api,
+                )
+
+            except Exception:
+                logging.exception(
+                    "Could not schedule CMS snapshot reconciliation"
+                )
 
         except Exception:
             logging.exception(

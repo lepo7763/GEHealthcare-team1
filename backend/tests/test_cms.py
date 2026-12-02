@@ -830,3 +830,52 @@ def test_cms_records_snapshot_name_before_cancellation(
 
     assert recorded_names == [filename]
     assert deleted_names == [filename]
+
+def test_snapshot_named_before_wait(monkeypatch, tmp_path):
+    events = []
+
+    filename = "SerialUnknown_test.zip"
+
+    monkeypatch.setattr(
+        service,
+        "generate_snapshot",
+        lambda start, end: (
+            "Sprsnap generation request submitted successfully:"
+            + filename
+        ),
+    )
+
+    def fake_wait(filename, **kwargs):
+        events.append("wait")
+        raise RuntimeError("Collection cancelled")
+
+    monkeypatch.setattr(
+        service,
+        "wait_for_snapshot",
+        fake_wait,
+    )
+
+    cleanup = Mock()
+
+    monkeypatch.setattr(
+        service,
+        "delete_snapshot_with_retry",
+        cleanup,
+    )
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        service.collect_snapshot(
+            "2026-12-01T14:00:00.000",
+            "2026-12-01T14:15:00.000",
+            tmp_path / "snapshot.zip",
+            on_snapshot_named=lambda name: events.append(
+                "named"
+            ),
+        )
+
+    assert events == ["named", "wait"]
+
+    cleanup.assert_called_once_with(
+        filename,
+        timeout_seconds=6,
+    )

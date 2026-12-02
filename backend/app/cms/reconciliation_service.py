@@ -2,7 +2,7 @@
 
 import logging
 from time import monotonic, sleep
-
+from threading import Lock, Thread
 from kubernetes import client
 
 from app.cms.job_service import (
@@ -20,6 +20,7 @@ from app.cms.collection_service import wait_for_cms_job_deleted
 
 
 logger = logging.getLogger(__name__)
+_reconciliation_lock = Lock()
 
 
 class CmsCleanupError(RuntimeError):
@@ -126,3 +127,43 @@ def reconcile_pending_cms_snapshots(
                     )
 
     return results
+
+def trigger_cms_reconciliation(
+    core_api: client.CoreV1Api,
+    batch_api: client.BatchV1Api,
+) -> bool:
+    """Start cleanup in another thread without blocking collection."""
+
+    # Nothing to clean up.
+    if not list_pending_snapshots():
+        return False
+
+    # Prevent overlapping reconciliations in this backend process.
+    if not _reconciliation_lock.acquire(blocking=False):
+        return False
+
+    def run_reconciliation():
+        try:
+            reconcile_pending_cms_snapshots(
+                core_api,
+                batch_api,
+            )
+        except Exception:
+            logger.exception(
+                "Background CMS reconciliation failed"
+            )
+        finally:
+            _reconciliation_lock.release()
+
+    try:
+        worker = Thread(
+            target=run_reconciliation,
+            name="cms-reconciliation",
+            daemon=True,
+        )
+        worker.start()
+    except Exception:
+        _reconciliation_lock.release()
+        raise
+
+    return True
