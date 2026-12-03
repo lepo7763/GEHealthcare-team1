@@ -1,14 +1,45 @@
 import { useState } from 'react';
+import { ChevronRightIcon } from 'lucide-react';
 
 import AxoneReport from './AxoneReport';
 import KubernetesReport from './KubernetesReport';
 
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+// The numbers shown on a tool's row while it is collapsed. tone: 'error' | 'warning' | undefined
+const axoneSummary = (r) => {
+  const errors = r.services.reduce((sum, s) => sum + s.error, 0);
+  const warnings = r.services.reduce((sum, s) => sum + s.warn, 0);
+  return [
+    { text: plural(r.total_rows, 'log row') },
+    { text: plural(errors, 'error'), tone: errors ? 'error' : undefined },
+    { text: plural(warnings, 'warning'), tone: warnings ? 'warning' : undefined },
+    { text: `${plural(r.findings.length, 'problem')} found`, tone: r.findings.length ? 'error' : undefined },
+  ];
+};
+
+const kubernetesSummary = (r) => [
+  { text: plural(r.files_analyzed, 'log file') },
+  { text: plural(r.error_lines, 'error line'), tone: r.error_lines ? 'error' : undefined },
+  { text: plural(r.warning_lines, 'warning line'), tone: r.warning_lines ? 'warning' : undefined },
+  {
+    text: `${plural(r.crashed_containers.length, 'crashed container')}`,
+    tone: r.crashed_containers.length ? 'error' : undefined,
+  },
+];
+
 // Renders the AnalysisReport returned by POST /api/analysis/zip or /folder.
-// The backend analyzes every tool it finds in the package; the engineer picks which
-// tools to look at here. Add a tool by giving it an entry in TOOLS (id = report field).
+// The backend analyzes every tool it finds in the package; each one is a row the
+// engineer opens for the full report. Add a tool by giving it an entry in TOOLS
+// (id = report field).
 const TOOLS = [
-  { id: 'axone', label: 'Axone', Component: AxoneReport },
-  { id: 'kubernetes', label: 'Kubernetes containers', Component: KubernetesReport },
+  { id: 'axone', label: 'Axone', Component: AxoneReport, summarize: axoneSummary },
+  {
+    id: 'kubernetes',
+    label: 'Kubernetes containers',
+    Component: KubernetesReport,
+    summarize: kubernetesSummary,
+  },
 ];
 
 // Package folders with no analyzer yet, named so the engineer knows they weren't read
@@ -23,7 +54,10 @@ const PENDING_LABELS = {
 
 const AnalysisReport = ({ report }) => {
   const detected = TOOLS.filter((t) => report.tools_detected.includes(t.id) && report[t.id]);
-  const [shown, setShown] = useState(() => new Set(detected.map((t) => t.id)));
+  // With a single tool there is nothing to choose between, so it starts open.
+  const [open, setOpen] = useState(
+    () => new Set(detected.length === 1 ? [detected[0].id] : []),
+  );
 
   const pending = [
     ...new Set(
@@ -42,55 +76,88 @@ const AnalysisReport = ({ report }) => {
   ];
 
   const toggle = (id) =>
-    setShown((current) => {
+    setOpen((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  const allOpen = detected.length > 0 && detected.every((t) => open.has(t.id));
 
   return (
     <div className="page-stack">
       <section className="card" aria-labelledby="tools-title">
-        <h3 id="tools-title" className="card-title">Tools in this package</h3>
-        <p className="card-subtitle">
-          Every tool below was analyzed. Choose which ones to show.
-          {report.collected_at && ` Collected ${new Date(report.collected_at).toLocaleString()}.`}
-        </p>
-        <div className="tool-chips" role="group" aria-label="Tools to show">
-          {detected.map((t) => (
+        <div className="tool-rows-head">
+          <div>
+            <h3 id="tools-title" className="card-title">Tools in this package</h3>
+            <p className="card-subtitle">
+              Every tool below was analyzed. Click a tool to show or hide its full report.
+              {report.collected_at && ` Collected ${new Date(report.collected_at).toLocaleString()}.`}
+            </p>
+          </div>
+          {detected.length > 1 && (
             <button
-              key={t.id}
               type="button"
-              className={`tool-chip ${shown.has(t.id) ? 'selected' : ''}`}
-              aria-pressed={shown.has(t.id)}
-              onClick={() => toggle(t.id)}
+              className="link-btn"
+              onClick={() => setOpen(new Set(allOpen ? [] : detected.map((t) => t.id)))}
             >
-              <span className="tool-chip-check" aria-hidden="true">{shown.has(t.id) ? '✓' : ''}</span>
-              {t.label}
+              {allOpen ? 'Collapse all' : 'Expand all'}
             </button>
-          ))}
-          {pending.map((folder) => (
-            <span key={folder} className="tool-chip disabled" title="Collected, but there is no analyzer for it yet">
-              {PENDING_LABELS[folder]} · not analyzed yet
-            </span>
-          ))}
+          )}
         </div>
+
+        <ul className="tool-rows">
+          {detected.map(({ id, label, Component, summarize }) => {
+            const isOpen = open.has(id);
+            const panelId = `tool-report-${id}`;
+            return (
+              <li key={id} className={`tool-row ${isOpen ? 'open' : ''}`}>
+                <h4 className="tool-row-heading">
+                  <button
+                    type="button"
+                    className="tool-row-header"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    onClick={() => toggle(id)}
+                  >
+                    <ChevronRightIcon className="tool-row-chevron" aria-hidden="true" />
+                    <span className="tool-row-title">{label}</span>
+                    <span className="tool-row-summary">
+                      {summarize(report[id]).map((item) => (
+                        <span key={item.text} className={item.tone ? `tool-row-stat ${item.tone}` : 'tool-row-stat'}>
+                          {item.text}
+                        </span>
+                      ))}
+                    </span>
+                  </button>
+                </h4>
+                {isOpen && (
+                  <div id={panelId} className="tool-row-body" role="region" aria-label={`${label} report`}>
+                    <Component report={report[id]} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {pending.map((folder) => (
+            <li key={folder} className="tool-row pending">
+              <div className="tool-row-header" title="Collected, but there is no analyzer for it yet">
+                <span className="tool-row-chevron" aria-hidden="true" />
+                <span className="tool-row-title">{PENDING_LABELS[folder]}</span>
+                <span className="tool-row-summary">
+                  <span className="tool-row-stat">Collected · not analyzed yet</span>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+
         {detected.length === 0 && (
           <p className="check-detail" style={{ marginTop: 'var(--eds-spacing-sm)' }}>
             No tool logs could be analyzed. See what was not collected below.
           </p>
         )}
       </section>
-
-      {detected
-        .filter((t) => shown.has(t.id))
-        .map(({ id, label, Component }) => (
-          <section key={id} className="tool-section" aria-label={label}>
-            <h2 className="tool-section-title">{label}</h2>
-            <Component report={report[id]} />
-          </section>
-        ))}
 
       {problems.length > 0 && (
         <section className="card" aria-labelledby="problems-title">
