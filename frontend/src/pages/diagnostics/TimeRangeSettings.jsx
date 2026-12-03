@@ -1,79 +1,43 @@
-import { useState } from 'react';
+import { format } from 'date-fns';
+import { Calendar } from '@/components/ui/calendar';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { CUSTOM_RANGE, customRangeError, wallClock } from './timeRange';
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const pad = (n) => String(n).padStart(2, '0');
-const toKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+// The calendar works with Dates and the form with 'YYYY-MM-DD' keys. Both sides use
+// the browser's calendar fields, so a picked day never shifts across time zones.
+const toDate = (key) => (key ? new Date(`${key}T00:00:00`) : undefined);
+const toKey = (date) => format(date, 'yyyy-MM-dd');
 
-// Month grid you click twice on: first click = start date, second = end date.
+// shadcn calendar you click twice on: first click = start date, second = end date.
 // With `singleDay`, the first click sets both dates and a second one can still
 // change the end date. `onChange`'s second argument is true on a first click.
 const RangeCalendar = ({ start, end, today, singleDay, onChange }) => {
-  const seed = new Date(`${start || today}T00:00:00`);
-  const [view, setView] = useState({ year: seed.getFullYear(), month: seed.getMonth() });
-  const { year, month } = view;
+  const todayDate = toDate(today);
 
-  const firstWeekday = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells = [
-    ...Array(firstWeekday).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-
-  const shiftMonth = (delta) => {
-    const d = new Date(year, month + delta, 1);
-    setView({ year: d.getFullYear(), month: d.getMonth() });
-  };
-
-  const pick = (key) => {
+  // The calendar's own range logic moves whichever edge is closer once both dates
+  // are set; here a third click starts over, so only the clicked day is used.
+  const pick = (day) => {
+    const key = toKey(day);
     const awaitingEnd = Boolean(start) && (singleDay ? start === end : !end);
     if (!awaitingEnd) onChange({ start: key, end: singleDay ? key : '' }, true); // begin a new range
     else if (key < start) onChange({ start: key, end: start });
     else onChange({ start, end: key });
   };
 
-  const monthLabel = new Date(year, month, 1).toLocaleString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
-
   return (
-    <div className="range-calendar" role="group" aria-label="Choose date range">
-      <div className="range-calendar-head">
-        <button type="button" className="range-calendar-nav" onClick={() => shiftMonth(-1)} aria-label="Previous month">
-          ‹
-        </button>
-        <strong>{monthLabel}</strong>
-        <button type="button" className="range-calendar-nav" onClick={() => shiftMonth(1)} aria-label="Next month">
-          ›
-        </button>
-      </div>
-      <div className="range-calendar-grid">
-        {WEEKDAYS.map((w) => (
-          <span key={w} className="range-calendar-weekday">
-            {w}
-          </span>
-        ))}
-        {cells.map((day, i) => {
-          if (day === null) return <span key={`blank-${i}`} />;
-          const key = toKey(year, month, day);
-          const isEdge = key === start || key === end;
-          const inRange = start && end && key > start && key < end;
-          const isFuture = key > today;
-          return (
-            <button
-              key={key}
-              type="button"
-              className={`range-calendar-day${isEdge ? ' edge' : ''}${inRange ? ' in-range' : ''}`}
-              aria-pressed={isEdge}
-              disabled={isFuture}
-              onClick={() => pick(key)}
-            >
-              {day}
-            </button>
-          );
-        })}
-      </div>
+    <div role="group" aria-label="Choose date range" className="mt-2 w-fit max-w-full">
+      <Calendar
+        mode="range"
+        selected={start ? { from: toDate(start), to: toDate(end) } : undefined}
+        onSelect={(_range, day) => pick(day)}
+        defaultMonth={toDate(start) ?? todayDate}
+        endMonth={todayDate}
+        today={todayDate}
+        disabled={{ after: todayDate }}
+        captionLayout="dropdown"
+        className="rounded-md border border-border shadow-xs"
+      />
     </div>
   );
 };
@@ -123,7 +87,7 @@ export const DateRangeFields = ({ range, onChange, utc = false, singleDayTimes }
         <div className="form-row">
           <label className="field grow">
             <span>Start time ({range.start}{zone})</span>
-            <input
+            <Input
               type="time"
               value={range.startTime}
               onChange={(e) => patch({ startTime: e.target.value })}
@@ -132,8 +96,9 @@ export const DateRangeFields = ({ range, onChange, utc = false, singleDayTimes }
           <div className="field grow">
             <span>End time ({range.end}{zone})</span>
             <div className="range-end-time">
-              <input
+              <Input
                 type="time"
+                aria-label={`End time (${range.end}${zone})`}
                 value={range.endTime}
                 disabled={useNow}
                 max={endIsToday ? clock.slice(11, 16) : undefined}
@@ -141,10 +106,9 @@ export const DateRangeFields = ({ range, onChange, utc = false, singleDayTimes }
               />
               {endIsToday && (
                 <label className="range-now-check">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={useNow}
-                    onChange={(e) => patch({ endNow: e.target.checked })}
+                    onCheckedChange={(checked) => patch({ endNow: checked === true })}
                   />
                   Current time
                 </label>

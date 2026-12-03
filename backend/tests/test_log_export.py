@@ -93,16 +93,17 @@ def test_routes_all_export_shapes_to_documented_endpoints(
     assert transport.call_args.kwargs["timeout"] > 0
 
 
-def test_defaults_to_device_csv_and_default_cluster_service(upstream, monkeypatch):
+def test_in_cluster_backend_calls_the_service_directly_and_defaults_to_device_csv(upstream, monkeypatch):
     transport, _ = upstream
     monkeypatch.delenv("AXONE_LOG_EXPORT_URL")
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
     query = {key: value for key, value in BASE_QUERY.items() if key not in {"scope", "format"}}
 
     response = test_client.get("/api/logs/export", params=query)
 
     assert response.status_code == 200
     parsed = urlsplit(transport.call_args.args[0].full_url)
-    assert parsed.netloc == "axone-log-export-tcp:9200"
+    assert parsed.netloc == "axone-log-export-tcp.pm.svc.cluster.local:9200"
     assert parsed.path == "/getSpecificDeviceLogsInCSV"
 
 

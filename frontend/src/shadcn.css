@@ -54,12 +54,17 @@
 @layer base {
   [data-slot="button"],
   [data-slot="input"],
+  [data-slot="checkbox"],
+  [data-slot="calendar"],
+  [data-slot="calendar"] *,
   [data-slot="popover-content"],
   [data-slot="popover-content"] * {
     border: 0 solid var(--border);
   }
 
   [data-slot="button"],
+  [data-slot="checkbox"],
+  [data-slot="calendar"] button,
   [data-slot="popover-content"] button {
     appearance: none;
     margin: 0;
@@ -76,11 +81,13 @@
     font: inherit;
   }
 
+  [data-slot="calendar"] select,
   [data-slot="popover-content"] select {
     font: inherit;
     color: inherit;
   }
 
+  [data-slot="calendar"] table,
   [data-slot="popover-content"] table {
     border-collapse: collapse;
     text-indent: 0;

@@ -28,3 +28,12 @@ def get_batch_v1_api() -> client.BatchV1Api:
     """Batch (Jobs) client used by the UMF RTI capture service."""
     _load_config()
     return client.BatchV1Api()
+
+
+def get_api_client(retries=None) -> client.ApiClient:
+    """Low-level client for API server requests without a typed method."""
+    _load_config()
+    configuration = client.Configuration.get_default_copy()
+    if retries is not None:
+        configuration.retries = retries
+    return client.ApiClient(configuration)

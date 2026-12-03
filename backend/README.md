@@ -112,20 +112,34 @@ starts, so a bad range fails fast instead of after the other services run.
 testing; it also supports JSON. Both paths forward to the appropriate one of the
 eight endpoints in the [Axone API guide](docs/log-export-api-guide.md).
 
-Set `AXONE_LOG_EXPORT_URL` to the Axone service's base URL (scheme, host, and
-port only; no path prefix). The default is `http://axone-log-export-tcp:9200`.
-For a backend in a different namespace, for example:
+No port-forward is needed. The backend picks its route automatically:
 
-```powershell
-$env:AXONE_LOG_EXPORT_URL = "http://axone-log-export-tcp.<namespace>.svc.cluster.local:9200"
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+| Backend runs | Route to Axone |
+|---|---|
+| Outside the cluster (laptop) | Kubernetes API service proxy on port 6443, using the kubeconfig |
+| As a pod in the cluster | `http://axone-log-export-tcp.pm.svc.cluster.local:9200` |
+| Anywhere, with `AXONE_LOG_EXPORT_URL` set | That base URL (scheme, host and port only) |
+
+Outside the cluster, Axone logs come from whichever device the active kubeconfig
+points to, like the other Kubernetes-based tools. The IP typed in the Connect
+step is only probed for reachability; it does not select the device. Leave
+`AXONE_LOG_EXPORT_URL` unset unless you need to override the route.
+
+The kubeconfig user needs `get` on `services/proxy` in the `pm` namespace. The
+default k3s admin kubeconfig already has it; a restricted one needs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: axone-log-proxy
+  namespace: pm
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["axone-log-export-tcp:9200"]
+    verbs: ["get"]
 ```
-
-Run the backend as a pod inside the cluster so it can reach this internal
-service. Kubernetes API credentials alone do not provide access to service DNS
-or the cluster network. The browser calls the backend, so it does not need
-direct access to the Axone service. Vite forwards `/api` requests to port 8000
-in development; a production web server must also route `/api` to the backend.
 
 Example standalone request:
 
@@ -152,5 +166,4 @@ Any feature that connects to the Kubernetes cluster requires Kubernetes API
 authentication. For local access, SSH into the MiniEdge in Morgridge Hall and
 copy `/etc/rancher/k3s/k3s.yaml` to your local machine's `~/.kube/config` file.
 **Do not push this file to the GitHub repository because it contains unencrypted
-credentials.** The Axone export proxy uses the internal HTTP service described
-above.
+credentials.** Axone log export uses the same kubeconfig.
