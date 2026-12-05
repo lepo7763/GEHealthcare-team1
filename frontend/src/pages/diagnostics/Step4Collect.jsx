@@ -11,11 +11,13 @@ const ServiceProgressCard = ({ service }) => {
   const unit = service.unit || 'items';
   const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
   const isPending = status === 'pending';
+  const isCollecting = status === 'collecting';
   const isDone = status === 'done';
   // A pending service hasn't started yet: render an empty (light purple) track
   // so it reads as 0% instead of inheriting the fill's full width.
   const displayPercent = isDone ? 100 : isPending ? 0 : percent;
-  const isIndeterminate = status === 'collecting' && total === 0;
+  // Show a moving bar while collecting if total is unknown or before the first unit completes.
+  const isIndeterminate = isCollecting && (total === 0 || completed === 0);
   const showPercent = isPending || isDone || total > 0;
 
   return (
@@ -24,6 +26,7 @@ const ServiceProgressCard = ({ service }) => {
         <div>
           <div className="check-title">{service.label}</div>
           <div className="check-detail">
+            {isCollecting && <span className="service-running-dot" aria-hidden="true" />}
             {SERVICE_STATUS_LABEL[status] || status}
             {total > 0 ? ` · ${completed} of ${total} ${unit}` : ''}
           </div>

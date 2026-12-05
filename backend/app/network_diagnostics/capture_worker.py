@@ -1,10 +1,14 @@
+import csv
 import json
 import subprocess
 import os
 import signal
+import shutil
+import tempfile
 import time 
 import struct
 
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from app.network_diagnostics.runtime_discovery import resolve_pod_pid
@@ -302,6 +306,156 @@ def inspect_pcap_file(path: str) -> dict:
     }
 
 
+def _summarize_tshark_fields(lines) -> dict:
+    protocols = Counter()
+    endpoints = Counter()
+    packet_count = 0
+    total_bytes = 0
+    tcp_retransmissions = 0
+    tcp_resets = 0
+    dns_nxdomain = 0
+
+    protocol_names = (
+        ("dns", "DNS"),
+        ("http2", "HTTP/2"),
+        ("http", "HTTP"),
+        ("tls", "TLS"),
+        ("quic", "QUIC"),
+        ("ssh", "SSH"),
+        ("ntp", "NTP"),
+        ("dhcp", "DHCP"),
+        ("icmpv6", "ICMPv6"),
+        ("icmp", "ICMP"),
+        ("tcp", "TCP"),
+        ("udp", "UDP"),
+        ("arp", "ARP"),
+        ("ipv6", "IPv6"),
+        ("ip", "IPv4"),
+    )
+
+    for row in csv.reader(lines, delimiter="\t"):
+        if not row:
+            continue
+        row.extend([""] * (9 - len(row)))
+        packet_count += 1
+
+        try:
+            total_bytes += int(row[1] or 0)
+        except ValueError:
+            pass
+
+        layers = set((row[0] or "").lower().split(":"))
+        protocol = next(
+            (label for name, label in protocol_names if name in layers),
+            "Other",
+        )
+        protocols[protocol] += 1
+
+        for address in (row[2], row[3], row[4], row[5]):
+            if address:
+                endpoints[address] += 1
+
+        tcp_retransmissions += row[6] == "1"
+        tcp_resets += row[7] == "1"
+        dns_nxdomain += row[8] == "3"
+
+    return {
+        "status": "available" if packet_count else "empty",
+        "packet_count": packet_count,
+        "total_bytes": total_bytes,
+        "tcp_retransmissions": tcp_retransmissions,
+        "tcp_resets": tcp_resets,
+        "dns_nxdomain": dns_nxdomain,
+        "protocols": [
+            {"name": name, "packets": count}
+            for name, count in protocols.most_common()
+        ],
+        "top_endpoints": [
+            {"address": address, "packets": count}
+            for address, count in endpoints.most_common(10)
+        ],
+    }
+
+
+def summarize_pcap_with_tshark(path: str) -> dict:
+    """Extract packet, protocol, endpoint, and common issue counts with TShark."""
+
+    tshark = shutil.which("tshark")
+    if not tshark:
+        return {
+            "status": "unavailable",
+            "message": "TShark is not installed in the capture worker.",
+        }
+
+    command = [
+        tshark,
+        "-n",
+        "-r",
+        path,
+        "-T",
+        "fields",
+        "-E",
+        "separator=/t",
+        "-E",
+        "occurrence=f",
+    ]
+    command.extend(
+        token
+        for field in (
+            "frame.protocols",
+            "frame.len",
+            "ip.src",
+            "ip.dst",
+            "ipv6.src",
+            "ipv6.dst",
+            "tcp.analysis.retransmission",
+            "tcp.flags.reset",
+            "dns.flags.rcode",
+        )
+        for token in ("-e", field)
+    )
+
+    with tempfile.TemporaryFile() as error_output:
+        try:
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=error_output,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError:
+            return {
+                "status": "unavailable",
+                "message": "TShark could not be started in the capture worker.",
+            }
+
+        if process.stdout is None:
+            process.wait()
+            return {
+                "status": "error",
+                "message": "TShark did not return packet data.",
+            }
+
+        with process.stdout:
+            summary = _summarize_tshark_fields(process.stdout)
+        return_code = process.wait()
+
+        if return_code != 0:
+            error_output.seek(0)
+            details = error_output.read(512).decode(
+                "utf-8",
+                errors="replace",
+            ).strip()
+            return {
+                "status": "error",
+                "message": details or "TShark could not analyze this PCAP.",
+            }
+
+    return summary
+
+
 def summarize_capture_results(results: list[dict]) -> list[dict]:
     """Combine process outcomes with PCAP inspection results."""
 
@@ -309,6 +463,11 @@ def summarize_capture_results(results: list[dict]) -> list[dict]:
 
     for result in results:
         pcap = inspect_pcap_file(result["pcap_path"])
+        tshark_summary = (
+            summarize_pcap_with_tshark(result["pcap_path"])
+            if pcap["status"] == "captured"
+            else None
+        )
 
         if result["forced_stop"]:
             process_status = "interrupted"
@@ -324,6 +483,7 @@ def summarize_capture_results(results: list[dict]) -> list[dict]:
             "process_status": process_status,
             "pcap_status": pcap["status"],
             "packet_count": pcap["packet_count"],
+            "tshark_summary": tshark_summary,
             "include_in_zip": pcap["status"] in ("captured", "empty"),
         })
 
@@ -376,6 +536,7 @@ def run_capture_session(
             "process_status": summary["process_status"],
             "pcap_status": summary["pcap_status"],
             "packet_count": summary["packet_count"],
+            "tshark_summary": summary["tshark_summary"],
             "exit_code": summary["exit_code"],
             "forced_stop": summary["forced_stop"],
             "include_in_zip": summary["include_in_zip"],
