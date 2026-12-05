@@ -1,8 +1,9 @@
 name: Desktop build
 
 # Builds both desktop installers and republishes them to the "desktop-latest"
-# pre-release, replacing the previous files. Release assets are not subject to the
-# 500 MB Actions artifact storage; older builds do not accumulate.
+# release, replacing the previous files. The release is marked Latest so it appears
+# in the repository sidebar. Release assets are not subject to the 500 MB Actions
+# artifact storage; older builds do not accumulate.
 #
 # Triggered on merges to main, on tags, and manually. Feature-branch pushes do not
 # build on purpose: a Linux+Windows run costs roughly 30 included minutes (Windows
@@ -98,8 +99,8 @@ jobs:
           if ! gh release view desktop-latest > /dev/null 2>&1; then
             gh release create desktop-latest \
               --title "Desktop latest build" \
-              --notes "Rolling pre-release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
-              --prerelease || true
+              --notes "Rolling release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
+              --latest || true
           fi
           gh release upload desktop-latest dist/*.AppImage --clobber
 
@@ -152,7 +153,7 @@ jobs:
           if ! gh release view desktop-latest > /dev/null 2>&1; then
             gh release create desktop-latest \
               --title "Desktop latest build" \
-              --notes "Rolling pre-release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
-              --prerelease || true
+              --notes "Rolling release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
+              --latest || true
           fi
           gh release upload desktop-latest dist/*.exe --clobber
