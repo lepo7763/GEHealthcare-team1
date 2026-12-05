@@ -20,6 +20,7 @@ const repositoryRoot = path.resolve(desktopDir, '..');
 const backendDir = path.join(repositoryRoot, 'backend');
 const frontendDir = path.join(repositoryRoot, 'frontend');
 const specPath = path.join(backendDir, 'iomt-backend.spec');
+const viteBin = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
 const binaryPath = path.join(
   backendDir,
   'dist',
@@ -132,7 +133,12 @@ async function main() {
   console.log(`[sidecar] PyInstaller ${pyinstaller.stdout.trim()}`);
 
   console.log('[sidecar] building the frontend');
-  run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: frontendDir });
+  if (!fs.existsSync(viteBin)) {
+    throw new Error(`Vite is not installed in ${frontendDir}. Run "npm ci" in frontend/ first.`);
+  }
+  // Run Vite's JS entrypoint rather than `npm run build`: Node refuses to spawn the
+  // npm.cmd shim on Windows without a shell (EINVAL since CVE-2024-27980).
+  run(process.execPath, [viteBin, 'build'], { cwd: frontendDir });
 
   console.log('[sidecar] freezing the backend with PyInstaller (this takes a minute)');
   run(
