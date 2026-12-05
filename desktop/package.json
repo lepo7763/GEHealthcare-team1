@@ -1,0 +1,19 @@
+{
+  "name": "iomt-analysis-tool-desktop",
+  "productName": "IoMT Analysis Tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron shell for the IoMT Analysis Tool",
+  "main": "src/main.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}
