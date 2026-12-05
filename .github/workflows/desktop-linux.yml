@@ -1,0 +1,94 @@
+name: Desktop Linux build
+
+# Builds the AppImage on GitHub's Ubuntu runner so nobody has to keep a build
+# machine around. Runs on every push that touches the app, or on demand.
+# Note: the repo is private, so artifacts count against the 500 MB storage; they
+# expire after a day. Download one and it is yours; a new run replaces it soon.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "desktop/**"
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/desktop-linux.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-build.txt
+
+      - name: Install backend and build dependencies
+        run: python -m pip install -r backend/requirements-build.txt
+
+      - name: Backend tests
+        working-directory: backend
+        # The firewall script test assumes `nft` is not installed; on a runner that
+        # ships it the test sees exit code 1 instead of 127. Everything else runs.
+        run: >-
+          python -m pytest -q
+          --deselect tests/test_firewall.py::test_script_frames_every_command_with_exit_codes
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        # Electron 45 downloads its binary lazily and electron-builder fetches its own
+        # copy, so the dependency install scripts are not needed.
+        run: npm ci --ignore-scripts
+
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: ${{ runner.os }}-electron-${{ hashFiles('desktop/package-lock.json') }}
+
+      - name: Build the AppImage
+        working-directory: desktop
+        run: npm run dist:linux
+
+      - name: Upload the AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: iomt-analysis-tool-linux
+          path: desktop/dist/*.AppImage
+          retention-days: 1
+          if-no-files-found: error
