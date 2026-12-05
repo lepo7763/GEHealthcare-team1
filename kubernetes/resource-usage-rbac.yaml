@@ -1,0 +1,56 @@
+# Lets the backend read CPU / memory usage for the Resource Usage panel.
+# metrics-server is unavailable on the MiniEdge, so the backend reads the
+# kubelet Summary API through the node proxy (nodes/proxy GET), and reads the
+# iomt-integration ResourceQuota to show usage against our limits.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: iomt-resource-usage-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+
+  - apiGroups: [""]
+    resources: ["nodes/proxy", "nodes/stats"]
+    verbs: ["get"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: iomt-resource-usage-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: iomt-network-backend
+    namespace: iomt-integration
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: iomt-resource-usage-reader
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: iomt-resource-quota-reader
+  namespace: iomt-integration
+rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas", "pods"]
+    verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: iomt-resource-quota-reader-binding
+  namespace: iomt-integration
+subjects:
+  - kind: ServiceAccount
+    name: iomt-network-backend
+    namespace: iomt-integration
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: iomt-resource-quota-reader
