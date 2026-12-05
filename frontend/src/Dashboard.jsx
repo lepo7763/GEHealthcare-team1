@@ -120,17 +120,28 @@ const ALL_PAGES = [
 const Dashboard = ({ user, onSignOut }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
+  const [logAnalysisContext, setLogAnalysisContext] = useState(null);
+
+  const navigate = (tab, context = null) => {
+    setActiveTab(tab);
+    setLogAnalysisContext(tab === 'log_analysis' ? context : null);
+  };
 
   const renderActivePage = () => {
     switch (activeTab) {
       case 'overview':
-        return <Overview onNavigate={setActiveTab} />;
+        return <Overview onNavigate={navigate} />;
       case 'diagnostics':
-        return <Diagnostics onNavigate={setActiveTab} />;
+        return <Diagnostics onNavigate={navigate} />;
       case 'diagnostic_packages':
         return <DiagnosticPackages />;
       case 'log_analysis':
-        return <LogAnalysis />;
+        return (
+          <LogAnalysis
+            key={logAnalysisContext?.packageId || 'manual'}
+            collectionContext={logAnalysisContext}
+          />
+        );
       case 'privacy_scan':
         return <PrivacyScan />;
       case 'resource_usage':
@@ -186,7 +197,7 @@ const Dashboard = ({ user, onSignOut }) => {
               <button
                 key={item.id}
                 className={`eds-nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigate(item.id)}
                 title={isDrawerCollapsed ? item.label : undefined}
                 aria-current={isActive ? 'page' : undefined}
               >
@@ -238,7 +249,7 @@ const Dashboard = ({ user, onSignOut }) => {
                   <button
                     key={item.id}
                     className={`eds-corner-icon-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => navigate(item.id)}
                     title={item.label}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}

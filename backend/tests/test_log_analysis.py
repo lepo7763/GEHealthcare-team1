@@ -2,6 +2,7 @@ import io
 import json
 import zipfile
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 from kubernetes import client
@@ -220,6 +221,34 @@ def test_zip_without_known_logs_returns_400():
 
     assert response.status_code == 400
     assert "No logs found" in response.json()["detail"]
+
+
+def test_saved_package_can_be_analyzed_without_upload(tmp_path, monkeypatch):
+    archive_path = tmp_path / "diagnostics.zip"
+    archive_path.write_bytes(
+        make_zip({"logs/ns/pod/app.log": "ERROR disk full\n"})
+    )
+    package = SimpleNamespace(path=str(archive_path))
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: package,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 200
+    assert response.json()["kubernetes"]["error_lines"] == 1
+
+
+def test_analyzing_missing_saved_package_returns_404(monkeypatch):
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: None,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 404
 
 
 def test_unexpected_files_are_skipped_not_fatal():

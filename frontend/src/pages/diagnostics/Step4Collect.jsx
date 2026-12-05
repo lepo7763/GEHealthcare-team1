@@ -62,7 +62,15 @@ const ServiceProgressCard = ({ service }) => {
   );
 };
 
-const Step4Collect = ({ collect, collectError, download, onBack, onNavigate }) => {
+const Step4Collect = ({
+  collect,
+  collectError,
+  download,
+  selectedServices,
+  serviceProgress,
+  onBack,
+  onNavigate,
+}) => {
   const services = collect?.services || [];
   const collectStatus = collect?.status || 'idle';
   const collectFailed =
@@ -144,7 +152,11 @@ const Step4Collect = ({ collect, collectError, download, onBack, onNavigate }) =
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => onNavigate?.('log_analysis')}
+                onClick={() => onNavigate?.('log_analysis', {
+                  packageId: download.id,
+                  services: selectedServices,
+                  serviceProgress,
+                })}
               >
                 Analyze logs
               </button>

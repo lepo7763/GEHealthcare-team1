@@ -508,6 +508,8 @@ const Diagnostics = ({ onNavigate }) => {
             collect={collect}
             collectError={collectError}
             download={download}
+            selectedServices={selected}
+            serviceProgress={collect?.services || []}
             onBack={handleBackFromCollect}
             onNavigate={onNavigate}
           />

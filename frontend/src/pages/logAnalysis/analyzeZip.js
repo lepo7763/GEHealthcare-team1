@@ -1,11 +1,14 @@
 // Sends a diagnostic package to one of the /api/analysis endpoints and returns the JSON report.
 // Throws an Error with a readable message so callers can show it in an alert.
-async function post(path, form) {
+async function post(path, form, signal) {
   let response;
   try {
-    response = await fetch(path, { method: 'POST', body: form });
-  } catch {
-    throw new Error('Could not reach the backend. Is it running on port 8000?');
+    response = await fetch(path, { method: 'POST', body: form, signal });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Could not reach the backend. Is it running on port 8000?', {
+      cause: error,
+    });
   }
 
   const body = await response.json().catch(() => null);
@@ -56,6 +59,9 @@ export function packageFiles(files) {
 
 export const analyzeZip = (file, filename = 'logs.zip') =>
   postZip('/api/analysis/zip', file, filename);
+
+export const analyzeSavedPackage = (packageId, signal) =>
+  post(`/api/analysis/packages/${encodeURIComponent(packageId)}`, undefined, signal);
 
 // files: the FileList/array from a folder picker (<input webkitdirectory>)
 export const analyzeFolder = (files) => {

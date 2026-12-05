@@ -1244,6 +1244,46 @@ button.tool-row-header:focus-visible {
   font-weight: var(--eds-font-weight-semibold);
 }
 
+.collection-result-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eds-spacing-sm);
+  border-bottom: 1px solid var(--eds-color-gray-200);
+}
+
+.collection-analysis-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--eds-spacing-lg);
+  align-items: start;
+}
+
+.collection-result-tab {
+  padding: var(--eds-spacing-sm) var(--eds-spacing-md);
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--eds-color-gray-700);
+  font: inherit;
+  font-weight: var(--eds-font-weight-semibold);
+  cursor: pointer;
+}
+
+.collection-result-tab:hover,
+.collection-result-tab.active {
+  color: var(--eds-color-purple);
+}
+
+.collection-result-tab.active {
+  border-bottom-color: var(--eds-color-purple);
+}
+
+@media (max-width: 760px) {
+  .collection-analysis-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 .tool-row-stat.warning {
   color: var(--eds-color-warning, #b45309);
   font-weight: var(--eds-font-weight-semibold);

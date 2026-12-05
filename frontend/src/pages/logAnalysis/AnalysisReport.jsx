@@ -52,8 +52,13 @@ const PENDING_LABELS = {
   umf_rti: 'UMF/RTI',
 };
 
-const AnalysisReport = ({ report }) => {
-  const detected = TOOLS.filter((t) => report.tools_detected.includes(t.id) && report[t.id]);
+const AnalysisReport = ({ report, toolFilter }) => {
+  const detected = TOOLS.filter(
+    (t) =>
+      report.tools_detected.includes(t.id) &&
+      report[t.id] &&
+      (!toolFilter || toolFilter.includes(t.id)),
+  );
   // With a single tool there is nothing to choose between, so it starts open.
   const [open, setOpen] = useState(
     () => new Set(detected.length === 1 ? [detected[0].id] : []),
