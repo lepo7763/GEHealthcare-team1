@@ -1,0 +1,31 @@
+appId: com.gehealthcare.iomt-analysis-tool
+productName: IoMT Analysis Tool
+directories:
+  output: dist
+# No spaces, so CI artifact paths are simple.
+artifactName: iomt-analysis-tool-${version}-${os}-${arch}.${ext}
+files:
+  - src/**/*
+  - package.json
+asar: true
+# The packaged app resolves both from process.resourcesPath; see src/backend.js.
+extraResources:
+  - from: ../backend/dist/iomt-backend
+    to: backend
+  - from: ../frontend/dist
+    to: frontend
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+linux:
+  target:
+    - AppImage
+  category: Utility
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: true
+  perMachine: false

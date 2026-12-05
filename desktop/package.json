@@ -12,6 +12,9 @@
   "scripts": {
     "build:sidecar": "node scripts/build-sidecar.mjs",
     "dev": "node scripts/dev.mjs",
+    "dist": "npm run build:sidecar && electron-builder --publish never",
+    "dist:linux": "npm run build:sidecar && electron-builder --linux AppImage --publish never",
+    "dist:win": "npm run build:sidecar && electron-builder --win nsis --publish never",
     "start": "electron ."
   },
   "devDependencies": {
