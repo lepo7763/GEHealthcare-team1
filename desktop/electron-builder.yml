@@ -2,8 +2,8 @@ appId: com.gehealthcare.iomt-analysis-tool
 productName: IoMT Analysis Tool
 directories:
   output: dist
-# No spaces, so CI artifact paths are simple.
-artifactName: iomt-analysis-tool-${version}-${os}-${arch}.${ext}
+# No spaces and no version, so a new build overwrites the same two release assets.
+artifactName: iomt-analysis-tool-${os}-${arch}.${ext}
 files:
   - src/**/*
   - package.json
