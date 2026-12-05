@@ -6,8 +6,8 @@
 // backend in production), so the renderer is an ordinary web page: no preload, no IPC,
 // no Node integration. This file only owns the window and app lifecycle.
 //
-// IOMT_APP_URL overrides what the window loads. Without it, this file starts the
-// backend and loads that address. TODO: a dev script that points it at the Vite server.
+// IOMT_APP_URL overrides what the window loads; the dev loop points it at Vite.
+// Without it, this file starts the backend and loads that address.
 
 const path = require('node:path');
 
