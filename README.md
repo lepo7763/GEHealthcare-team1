@@ -56,6 +56,10 @@ GEHealthcare-team1/
 │   │   │   └── logAnalysis/  Zip upload and analysis report views
 │   │   └── lib/              Settings, time helpers, password verifier
 │   └── tests/                node --test unit tests
+├── desktop/                  Electron shell + installers (README inside)
+│   ├── src/                  Main process, backend supervision
+│   ├── scripts/              One-command dev loop, PyInstaller build
+│   └── electron-builder.yml  AppImage (Linux) and NSIS (Windows) packaging
 ├── kubernetes/               Namespaces, quotas, RBAC, backend Deployment
 ├── LOCAL_CLUSTER_TESTING.md  Step-by-step live testing guide (Windows)
 └── IoMT Analysis Tool Requirements.pdf   Project requirements from GE HealthCare
@@ -77,6 +81,10 @@ GEHealthcare-team1/
 
 You do **not** need a cluster to run the app or the tests. Without one, use the
 demo package download and the analysis pages.
+
+The optional Electron desktop app uses the same Node and Python versions. On Linux,
+running the packaged AppImage also needs FUSE 2 (`fuse2` on Arch, `libfuse2` on
+Debian/Ubuntu), or launch it with `--appimage-extract-and-run`.
 
 ### 1. Clone the repository
 
@@ -139,13 +147,28 @@ Cluster namespaces and quotas are described in
 
 ```bash
 # backend/
-pytest              # 457 tests, no cluster needed (Kubernetes API is mocked)
+pytest              # backend suite, no cluster needed (Kubernetes API is mocked)
 
 # frontend/
 npm test            # 56 unit tests
 npm run lint
 npm run build       # production bundle in frontend/dist/
 ```
+
+### Optional: run the desktop app
+
+The Electron app runs the same backend and UI in one window. After the steps above:
+
+```bash
+cd frontend && npm ci
+cd ../desktop && npm ci --ignore-scripts
+npm run dev
+```
+
+`npm run dev` starts the backend on a free port, starts Vite with its `/api` proxy
+pointed at that port, and opens Electron on the Vite URL. Ctrl+C stops all three.
+The browser flow in steps 2 and 3 is unchanged. See
+[desktop/README.md](desktop/README.md) for installer builds, packaging, and CI.
 
 ### Optional: run the backend inside the cluster
 
@@ -202,6 +225,19 @@ which creates the service account, RBAC and Deployment in `iomt-integration`.
   (Kubernetes errors, Axone event breakdown, masked PHI/PII findings).
 - **Settings** stores user preferences such as the platform IP in local
   storage (`lib/settings.js`).
+
+### Desktop (Electron)
+
+- **`desktop/src/main.js`** is a thin shell: one window, no preload, no IPC, no Node
+  access in the renderer. It loads Vite during development and the bundled backend
+  when packaged. `backgroundThrottling: false` keeps the 5-minute idle lock accurate
+  while the window is minimized.
+- **`desktop/src/backend.js`** starts the backend on a free loopback port, waits for
+  `/api/health`, writes the child's output to `<user-data>/backend.log`, and stops it
+  on quit. The child also exits on stdin EOF, so a crashed app never leaves an
+  orphaned backend.
+- **[desktop/README.md](desktop/README.md)** covers the one-command dev loop,
+  PyInstaller packaging, the configuration variables, and the CI release.
 
 ### Backend
 
