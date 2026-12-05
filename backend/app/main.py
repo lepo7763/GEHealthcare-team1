@@ -1,4 +1,5 @@
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -26,8 +27,34 @@ async def lifespan(_app: FastAPI):
     get_sampler().stop()
 
 
-def create_app() -> FastAPI:
-    """Build the FastAPI application. The module-level `app` below is what uvicorn serves."""
+def _static_dir() -> Path:
+    """The prototype analysis page's assets, also when frozen by PyInstaller."""
+    candidates = [Path(__file__).parent / "log_analysis" / "static"]
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    if bundled_root:
+        candidates.append(Path(bundled_root) / "app" / "log_analysis" / "static")
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
+
+
+def create_app(frontend_dir: str | None = None) -> FastAPI:
+    """Build the FastAPI application.
+
+    The module-level `app` below is what uvicorn serves. Pass `frontend_dir` (or set
+    IOMT_FRONTEND_DIR) to serve the built React UI from the same origin as /api, which is
+    how the desktop app avoids CORS and API base URLs.
+    """
+    served_ui = frontend_dir or os.environ.get("IOMT_FRONTEND_DIR")
+    if served_ui:
+        ui_directory = Path(served_ui).expanduser().resolve()
+        if not (ui_directory / "index.html").is_file():
+            raise RuntimeError(
+                f"Frontend directory {ui_directory} has no index.html; "
+                "run 'npm run build' in frontend/ first."
+            )
+
     app = FastAPI(title="IoMT Analysis Tool", version="0.1.0", lifespan=lifespan)
 
     app.include_router(health_router)
@@ -45,9 +72,14 @@ def create_app() -> FastAPI:
     # so it works offline in the lab and needs no CORS setup; will move into the React frontend.
     app.mount(
         "/analysis",
-        StaticFiles(directory=Path(__file__).parent / "log_analysis" / "static", html=True),
+        StaticFiles(directory=_static_dir(), html=True),
         name="analysis-ui",
     )
+
+    if served_ui:
+        # Mounted last so /api/*, /analysis and the FastAPI docs keep winning. The React
+        # app switches pages in state, so it needs no client-side routing fallback.
+        app.mount("/", StaticFiles(directory=ui_directory, html=True), name="frontend")
 
     return app
 
