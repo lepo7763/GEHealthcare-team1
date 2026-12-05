@@ -38,7 +38,7 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const Diagnostics = () => {
+const Diagnostics = ({ onNavigate }) => {
   // Saved defaults from the Settings page, read when this page opens.
   const [defaults] = useState(getSettings);
   const [host, setHost] = useState(defaults.host);
@@ -509,6 +509,7 @@ const Diagnostics = () => {
             collectError={collectError}
             download={download}
             onBack={handleBackFromCollect}
+            onNavigate={onNavigate}
           />
         )}
 

@@ -45,10 +45,6 @@ const PcapSummaryReport = ({ report }) => {
   const unavailable = captures.filter(
     (capture) => capture.tshark_summary && capture.tshark_summary.status !== 'available',
   );
-  const unavailableCapturesToShow = unavailable.filter(
-    (capture) => capture.pcap_status !== 'captured',
-  );
-
   return (
     <div className="page-stack pcap-summary" aria-labelledby="pcap-summary-title">
       <section className="card">
@@ -171,12 +167,12 @@ const PcapSummaryReport = ({ report }) => {
             </>
           )}
 
-          {unavailableCapturesToShow.length > 0 && (
+          {unavailable.length > 0 && (
             <details className="alert alert-warning pcap-summary-unavailable" role="status">
               <summary>No TShark summary is available for these captures</summary>
               <div>
                 <strong>Some PCAPs could not be summarized</strong>
-                {unavailableCapturesToShow.map((capture) => (
+                {unavailable.map((capture) => (
                   <span className="pcap-summary-message" key={`${capture.node}-${capture.pcap_file}`}>
                     {captureTarget(capture)}: {capture.tshark_summary.message || capture.tshark_summary.status}
                   </span>
