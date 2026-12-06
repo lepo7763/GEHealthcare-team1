@@ -1458,3 +1458,35 @@ button.tool-row-header:focus-visible {
 .scope-option:has(input:focus-visible) {
   box-shadow: var(--eds-focus-ring);
 }
+/* Audit Log */
+.audit-toolbar {
+  flex-wrap: wrap;
+  margin-bottom: var(--eds-spacing-md);
+}
+
+.audit-refresh {
+  margin-left: auto;
+}
+
+.audit-nowrap {
+  white-space: nowrap;
+}
+
+.audit-download {
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.audit-details-row > td {
+  background: var(--eds-color-gray-50);
+}
+
+.audit-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--eds-spacing-md);
+}
+
+.audit-details .alert {
+  grid-column: 1 / -1;
+}

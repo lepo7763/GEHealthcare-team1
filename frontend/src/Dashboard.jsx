@@ -126,9 +126,9 @@ const Dashboard = ({ user, onSignOut }) => {
       case 'overview':
         return <Overview onNavigate={setActiveTab} />;
       case 'diagnostics':
-        return <Diagnostics onNavigate={setActiveTab} />;
+        return <Diagnostics onNavigate={setActiveTab} user={user} />;
       case 'diagnostic_packages':
-        return <DiagnosticPackages />;
+        return <DiagnosticPackages user={user} />;
       case 'log_analysis':
         return <LogAnalysis />;
       case 'privacy_scan':

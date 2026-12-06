@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './pages.css';
+import { auditHeaders } from '../lib/audit';
 
 // # GEHealthcare-team1
 // The color requirements:
@@ -103,7 +104,7 @@ const PACKAGES = [
   },
 ];
 
-const DiagnosticPackages = () => {
+const DiagnosticPackages = ({ user }) => {
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -124,7 +125,7 @@ const DiagnosticPackages = () => {
     setSuccess('');
 
     try {
-      const response = await fetch('/api/logs/zip');
+      const response = await fetch('/api/logs/zip', { headers: auditHeaders(user) });
 
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));

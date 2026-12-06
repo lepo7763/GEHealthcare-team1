@@ -1,10 +1,13 @@
-import re
 import io
+import os
+import re
 import time
 import zipfile
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
+from app.audit import store as audit_store
+from app.audit.router import audit_user
 from app.core.k8s_client import get_batch_v1_api, get_core_v1_api
 from app.core_dumps.schemas import CoreDumpParams
 from app.diagnostics import packages
@@ -212,6 +215,83 @@ def _collect(request: dict, core, batch, out=None):
         raise HTTPException(status_code=422, detail=str(e))
 
 
+# Which request entries hold each service's parameters, for the audit record.
+_SERVICE_PARAMS = {
+    "container-logs": ("log_params",),
+    "umf-rti": ("umf_params",),
+    "netshoot": ("netshoot_params",),
+    "axone-logs": ("axone_params",),
+    "cms": ("cms_start_datetime", "cms_end_datetime"),
+    "core-dumps": ("core_dump_params",),
+    "prometheus": ("prometheus_params",),
+}
+
+
+def _jsonable(value):
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    return value
+
+
+def _collection_parameters(request: dict) -> dict:
+    """Parameters of the selected services only, keyed by service id."""
+    params = {}
+    for service in request["services"]:
+        keys = _SERVICE_PARAMS.get(service, ())
+        if len(keys) == 1:
+            params[service] = _jsonable(request[keys[0]])
+        else:
+            params[service] = {key: _jsonable(request[key]) for key in keys}
+    return params
+
+
+def _start_audit(request: dict, user: dict) -> str:
+    event = audit_store.record(
+        "collection",
+        user,
+        services=list(request["services"]),
+        parameters=_collection_parameters(request),
+        status="running",
+        finished_at=None,
+        error=None,
+        package=None,
+    )
+    return event["id"]
+
+
+def _fail_audit(event_id: str, error: BaseException) -> None:
+    if isinstance(error, HTTPException):
+        if error.status_code == 499:
+            status = "cancelled"
+        elif error.status_code in (409, 422):
+            status = "rejected"
+        else:
+            status = "failed"
+        detail = str(error.detail)
+    else:
+        status, detail = "failed", f"Unexpected error: {type(error).__name__}"
+    audit_store.update(
+        event_id, status=status, error=detail, finished_at=audit_store.now_iso()
+    )
+
+
+def _finish_audit(event_id: str, filename: str, size_bytes: int, archive) -> None:
+    """Mark the collection done and keep its zip. A failed archive is recorded,
+    but doesn't take the package away from the user who just collected it."""
+    archive_error = None
+    try:
+        archive(event_id)
+    except OSError as e:
+        archive_error = f"Could not archive the package: {e}"
+    audit_store.update(
+        event_id,
+        status="success",
+        error=archive_error,
+        finished_at=audit_store.now_iso(),
+        package={"filename": filename, "size_bytes": size_bytes},
+    )
+
+
 def _package_filename() -> str:
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     return f"iomt_diagnostics_{ts}.zip"
@@ -222,14 +302,28 @@ def download_diagnostics(
     request: dict = Depends(collection_request),
     core: client.CoreV1Api = Depends(get_core_v1_api),
     batch: client.BatchV1Api = Depends(get_batch_v1_api),
+    user: dict = Depends(audit_user),
 ):
     """Collect container logs, a UMF RTI capture, an Axone log CSV export, node
     core dumps, firewall settings
     and/or a time slice of the Prometheus database into one zip, returned in the
     response. The UI uses POST /packages instead, so large packages go straight
     to disk on the browser side too."""
-    temp_zip = _collect(request, core, batch)
+    event_id = _start_audit(request, user)
+    try:
+        temp_zip = _collect(request, core, batch)
+    except BaseException as e:
+        _fail_audit(event_id, e)
+        raise
     filename = _package_filename()
+    size_bytes = temp_zip.seek(0, os.SEEK_END)
+    temp_zip.seek(0)
+    _finish_audit(
+        event_id,
+        filename,
+        size_bytes,
+        lambda eid: audit_store.archive_stream(eid, temp_zip),
+    )
 
     # The zip is built in full first (on disk), then streamed to the client.
     return StreamingResponse(
@@ -245,19 +339,28 @@ def create_package(
     request: dict = Depends(collection_request),
     core: client.CoreV1Api = Depends(get_core_v1_api),
     batch: client.BatchV1Api = Depends(get_batch_v1_api),
+    user: dict = Depends(audit_user),
 ) -> PackageResponse:
     """Same collection as GET /zip, but the package stays on the backend's disk
     and is downloaded from ``url`` (a plain file download the browser saves to
     disk, so package size doesn't matter)."""
+    event_id = _start_audit(request, user)
     out = packages.new_package_file()
     try:
         _collect(request, core, batch, out=out)
-    except BaseException:
+    except BaseException as e:
         out.close()
         packages.discard(out.name)
+        _fail_audit(event_id, e)
         raise
     out.close()
     package = packages.register(out.name, _package_filename())
+    _finish_audit(
+        event_id,
+        package.filename,
+        package.size_bytes,
+        lambda eid: audit_store.archive_file(eid, package.path),
+    )
     return PackageResponse(
         id=package.id,
         filename=package.filename,
