@@ -157,7 +157,7 @@ def test_reconciliation_preserves_failed_record(
 def test_trigger_skips_when_no_snapshots(monkeypatch):
     monkeypatch.setattr(
         reconciliation,
-        "list_pending_snapshots",
+        "list_pending_snapshots_for_retry",
         lambda: [],
     )
 
@@ -174,15 +174,18 @@ def test_trigger_does_not_start_overlapping_cleanup(
     started = Event()
     release = Event()
 
+    pending = ["SerialUnknown_test.zip"]
+
     monkeypatch.setattr(
         reconciliation,
-        "list_pending_snapshots",
-        lambda: ["SerialUnknown_test.zip"],
+        "list_pending_snapshots_for_retry",
+        lambda: pending.copy(),
     )
 
     def fake_reconcile(core_api, batch_api):
         started.set()
         release.wait(timeout=3)
+        pending.clear()
 
     monkeypatch.setattr(
         reconciliation,
@@ -206,3 +209,52 @@ def test_trigger_does_not_start_overlapping_cleanup(
 
     finally:
         release.set()
+        acquired = reconciliation._reconciliation_lock.acquire(
+            timeout=4
+        )
+        if acquired:
+            reconciliation._reconciliation_lock.release()
+
+        assert acquired, "CMS reconciliation thread did not finish"
+
+def test_reconciliation_releases_lock_before_scheduling_retry(
+    monkeypatch,
+):
+    from threading import Event
+
+    retry_scheduled = Event()
+
+    monkeypatch.setattr(
+        reconciliation,
+        "list_pending_snapshots_for_retry",
+        lambda: ["SerialUnknown_test.zip"],
+    )
+
+    monkeypatch.setattr(
+        reconciliation,
+        "reconcile_pending_cms_snapshots",
+        lambda core_api, batch_api: None,
+    )
+
+    monkeypatch.setattr(
+        reconciliation,
+        "schedule_cms_reconciliation_retry",
+        lambda core_api, batch_api: retry_scheduled.set(),
+    )
+
+    assert reconciliation.trigger_cms_reconciliation(
+        Mock(), Mock()
+    ) is True
+
+    assert retry_scheduled.wait(timeout=2)
+
+    # Scheduling a retry must not keep the worker lock held.
+    acquired = reconciliation._reconciliation_lock.acquire(
+        timeout=2
+    )
+
+    try:
+        assert acquired
+    finally:
+        if acquired:
+            reconciliation._reconciliation_lock.release()

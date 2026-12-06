@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.core.workdir import work_dir
 
+MAX_CLEANUP_ATTEMPTS = 3
 
 def cleanup_directory() -> Path:
     """Return the persistent CMS cleanup directory."""
@@ -30,12 +31,17 @@ def record_pending_snapshot(filename: str) -> Path:
 
     directory = cleanup_directory()
     destination = directory / f"{filename}.json"
+    
+    # Preserve an existing record and its cleanup-attempt timestamp.
+    if destination.exists():
+        return destination
 
     record = {
         "filename": filename,
         "recorded_at": datetime.now(
             timezone.utc
         ).isoformat(),
+        "cleanup_attempts": 0,
     }
 
     temporary_path = None
@@ -51,7 +57,13 @@ def record_pending_snapshot(filename: str) -> Path:
             temporary_path = Path(temporary.name)
             json.dump(record, temporary)
 
-        os.replace(temporary_path, destination)
+        try:
+            # Create the record only if it does not already exist.
+            # Unlike os.replace(), this preserves an existing record.
+            os.link(temporary_path, destination)
+        except FileExistsError:
+            # Another thread may have recorded the snapshot first.
+            pass
 
     finally:
         if temporary_path is not None:
@@ -73,6 +85,68 @@ def list_pending_snapshots() -> list[str]:
         filenames.append(filename)
 
     return sorted(filenames)
+
+def list_pending_snapshots_for_retry() -> list[str]:
+    """Return pending snapshots that still have cleanup attempts left."""
+
+    directory = cleanup_directory()
+    eligible = []
+
+    for filename in list_pending_snapshots():
+        path = directory / f"{filename}.json"
+
+        record = json.loads(
+            path.read_text(encoding="utf-8")
+        )
+
+        attempts = int(record.get("cleanup_attempts", 0))
+
+        if attempts < MAX_CLEANUP_ATTEMPTS:
+            eligible.append(filename)
+
+    # Attempt snapshots with the oldest last-attempt time first.
+    return sorted(
+        eligible,
+        key=lambda filename: (
+            (directory / f"{filename}.json").stat().st_mtime_ns,
+            filename,
+        ),
+    )
+
+
+def mark_cleanup_attempt(filename: str) -> None:
+    """Persist the number of cleanup Jobs started for this snapshot."""
+
+    validate_snapshot_name(filename)
+
+    path = cleanup_directory() / f"{filename}.json"
+
+    record = json.loads(
+        path.read_text(encoding="utf-8")
+    )
+
+    record["cleanup_attempts"] = (
+        int(record.get("cleanup_attempts", 0)) + 1
+    )
+
+    temporary_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(record, temporary)
+
+        os.replace(temporary_path, path)
+
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def remove_pending_snapshot(filename: str) -> None:

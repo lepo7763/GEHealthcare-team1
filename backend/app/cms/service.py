@@ -202,25 +202,24 @@ def collect_snapshot(
 
     try:
 
-         # Record the filename immediately after CMS provides it.
+        # Record the generated snapshot filename.
         if on_snapshot_named:
             on_snapshot_named(filename)
+
+        # Always wait for the snapshot, whether cancellation
+        # monitoring is enabled or not.
         if check_cancelled:
             check_cancelled()
-
             wait_for_snapshot(
                 filename,
                 check_cancelled=check_cancelled,
             )
-
-            download_snapshot(
-                filename,
-                destination,
-                check_cancelled=check_cancelled,
-            )
         else:
             wait_for_snapshot(filename)
-            download_snapshot(filename, destination)
+
+        # Download only after the snapshot becomes available.
+        download_snapshot(filename, destination)
+        
 
         # Verify the downloaded ZIP
         with zipfile.ZipFile(destination, "r") as archive:
