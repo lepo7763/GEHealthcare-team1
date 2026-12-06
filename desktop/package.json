@@ -1,0 +1,24 @@
+{
+  "name": "iomt-analysis-tool-desktop",
+  "productName": "IoMT Analysis Tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron shell for the IoMT Analysis Tool",
+  "main": "src/main.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dist": "npm run build:sidecar && electron-builder --publish never",
+    "dist:linux": "npm run build:sidecar && electron-builder --linux AppImage --publish never",
+    "dist:win": "npm run build:sidecar && electron-builder --win nsis --publish never",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

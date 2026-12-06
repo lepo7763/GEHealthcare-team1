@@ -20,6 +20,13 @@ Browser -> Vite /api proxy -> FastAPI :8000 -> Kubernetes API :6443 (kubeconfig)
         -> service proxy -> Axone service pm/axone-log-export-tcp:9200
 ```
 
+### Desktop app instead of two terminals
+
+`cd desktop && npm run dev` starts both the backend and Vite for you and opens the
+Electron window. Set `$env:KUBECONFIG` in the same PowerShell window first; the
+launched backend inherits it. The packaged app, launched from the Start menu,
+instead falls back to the default `%USERPROFILE%\.kube\config`.
+
 ## Prerequisites
 
 - An authorized account on the edge host.
