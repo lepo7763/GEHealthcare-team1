@@ -1,11 +1,59 @@
 import { useRef, useState } from 'react';
 
-// File picker (click or drag and drop) plus a submit button, shared by the
-// Log Analysis and Privacy Scan pages. The parent decides what to do with the selection.
+const withRelativePath = (file, relativePath) => {
+  const copy = new File([file], file.name, { type: file.type, lastModified: file.lastModified });
+  Object.defineProperty(copy, 'relativePath', { value: relativePath });
+  return copy;
+};
+
+const readDirectoryEntries = (reader) => new Promise((resolve, reject) => {
+  const entries = [];
+  const readBatch = () => reader.readEntries((batch) => {
+    if (batch.length === 0) {
+      resolve(entries);
+      return;
+    }
+    entries.push(...batch);
+    readBatch();
+  }, reject);
+  readBatch();
+});
+
+const readDroppedEntry = async (entry, parentPath = '') => {
+  if (entry.isFile) {
+    return new Promise((resolve, reject) => {
+      entry.file((file) => {
+        resolve([parentPath ? withRelativePath(file, `${parentPath}${file.name}`) : file]);
+      }, reject);
+    });
+  }
+
+  if (entry.isDirectory) {
+    const entries = await readDirectoryEntries(entry.createReader());
+    const files = [];
+    for (const child of entries) {
+      files.push(...await readDroppedEntry(child, `${parentPath}${entry.name}/`));
+    }
+    return files;
+  }
+
+  return [];
+};
+
+// Shared by Log Analysis and Privacy Scan; the workspace variant submits on selection.
 //
 // With allowFolder, the engineer can also pick the unzipped package folder. onSubmit then
 // gets either a File (zip) or an array of Files (folder contents).
-const ZipUpload = ({ buttonLabel, busyLabel, isBusy, onSubmit, onFileChange, allowFolder = false }) => {
+const ZipUpload = ({
+  buttonLabel,
+  busyLabel,
+  isBusy,
+  onSubmit,
+  onFileChange,
+  onDropError,
+  allowFolder = false,
+  variant = 'default',
+}) => {
   const zipInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const [selection, setSelection] = useState(null);
@@ -15,17 +63,121 @@ const ZipUpload = ({ buttonLabel, busyLabel, isBusy, onSubmit, onFileChange, all
     if (!picked || (Array.isArray(picked) && picked.length === 0)) return;
     setSelection(picked);
     onFileChange?.(picked);
+    if (variant === 'workspace') onSubmit?.(picked);
+  };
+
+  const handleDrop = async (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+    if (isBusy) return;
+
+    try {
+      const entries = Array.from(event.dataTransfer.items || [])
+        .map((item) => item.webkitGetAsEntry?.())
+        .filter(Boolean);
+      let files = Array.from(event.dataTransfer.files);
+      if (entries.length) {
+        files = [];
+        for (const entry of entries) files.push(...await readDroppedEntry(entry));
+      }
+      if (files.length === 0) throw new Error('No files were found in the dropped package.');
+
+      const zipFile = files.length === 1 && files[0].name.toLowerCase().endsWith('.zip');
+      if (!entries.length && files.length > 1
+        && files.every((file) => !file.webkitRelativePath && !file.relativePath)) {
+        throw new Error('This browser could not read the dropped folder structure. Use “browse an unzipped folder” instead.');
+      }
+      choose(zipFile ? files[0] : files);
+    } catch (error) {
+      onDropError?.(error);
+    }
   };
 
   const describe = () => {
     if (!selection) return 'No file selected';
     if (Array.isArray(selection)) {
-      const folder = (selection[0].webkitRelativePath || '').split('/')[0] || 'folder';
+      const folder = (
+        selection[0].relativePath || selection[0].webkitRelativePath || ''
+      ).split('/')[0] || 'folder';
       const bytes = selection.reduce((sum, f) => sum + f.size, 0);
       return `${folder}/ (${selection.length} files, ${(bytes / 1024).toFixed(1)} KB)`;
     }
     return `${selection.name} (${(selection.size / 1024).toFixed(1)} KB)`;
   };
+
+  if (variant === 'workspace') {
+    return (
+      <>
+        <div
+          className={`analysis-drop analysis-drop-workspace ${isDragging ? 'dragging' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!isBusy) setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          role="region"
+          aria-label="Drop a ZIP file or unzipped diagnostic package folder to analyze"
+          aria-busy={isBusy}
+        >
+          <div className="analysis-drop-content">
+            <p>Drag and drop ZIP or unzipped folder anywhere here to analyze</p>
+            {isBusy ? (
+              <span className="analysis-drop-status" role="status">{busyLabel}</span>
+            ) : (
+              <div className="analysis-drop-actions">
+                <button
+                  type="button"
+                  className="analysis-drop-link"
+                  onClick={() => zipInputRef.current?.click()}
+                  disabled={isBusy}
+                >
+                  or browse local files
+                </button>
+                {allowFolder && (
+                  <button
+                    type="button"
+                    className="analysis-drop-link"
+                    onClick={() => folderInputRef.current?.click()}
+                    disabled={isBusy}
+                  >
+                    browse an unzipped folder
+                  </button>
+                )}
+              </div>
+            )}
+            {selection && !isBusy && (
+              <span className="analysis-drop-status">{describe()}</span>
+            )}
+          </div>
+        </div>
+        <input
+          ref={zipInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          onChange={(event) => {
+            choose(event.target.files[0]);
+            event.target.value = '';
+          }}
+        />
+        {allowFolder && (
+          <input
+            ref={folderInputRef}
+            type="file"
+            webkitdirectory=""
+            directory=""
+            multiple
+            hidden
+            onChange={(event) => {
+              choose(Array.from(event.target.files));
+              event.target.value = '';
+            }}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <>

@@ -130,3 +130,111 @@ export const subscribeSettings = (listener) => {
     globalThis.window?.removeEventListener('storage', onStorage);
   };
 };
+
+// Keep the diagnostic-package download preferences available alongside
+// workstation settings; DiagnosticPackages still uses this legacy API.
+export const DOWNLOAD_PATH_KEY = 'iomt-download-path';
+export const ASK_LOCATION_KEY = 'iomt-ask-location';
+export const DEFAULT_DOWNLOAD_PATH = 'Downloads';
+
+export function getDownloadPath() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(DOWNLOAD_PATH_KEY) || DEFAULT_DOWNLOAD_PATH;
+    }
+  } catch {
+    // Use the default when browser storage is unavailable.
+  }
+  return DEFAULT_DOWNLOAD_PATH;
+}
+
+export function setDownloadPath(path) {
+  const value = path?.trim() || DEFAULT_DOWNLOAD_PATH;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DOWNLOAD_PATH_KEY, value);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('iomt-settings-updated', {
+          detail: { downloadPath: value },
+        }),
+      );
+    }
+  } catch {
+    return DEFAULT_DOWNLOAD_PATH;
+  }
+  return value;
+}
+
+export function getAlwaysAskLocation() {
+  try {
+    return typeof localStorage !== 'undefined'
+      && localStorage.getItem(ASK_LOCATION_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setAlwaysAskLocation(alwaysAsk) {
+  const value = Boolean(alwaysAsk);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ASK_LOCATION_KEY, value ? 'true' : 'false');
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('iomt-settings-updated', {
+          detail: { alwaysAskLocation: value },
+        }),
+      );
+    }
+  } catch {
+    return false;
+  }
+  return value;
+}
+
+export async function saveBlobFile(blob, filename) {
+  if (
+    getAlwaysAskLocation()
+    && typeof window !== 'undefined'
+    && typeof window.showSaveFilePicker === 'function'
+  ) {
+    try {
+      const extension = filename.split('.').pop() || 'zip';
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{
+          description: `${extension.toUpperCase()} File`,
+          accept: { 'application/octet-stream': [`.${extension}`] },
+        }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return { success: true, method: 'picker', name: handle.name };
+    } catch (error) {
+      if (error.name === 'AbortError') return { success: false, aborted: true };
+      console.warn('Native save picker failed, falling back to download:', error);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  return {
+    success: true,
+    method: 'download',
+    name: filename,
+    path: getDownloadPath(),
+  };
+}

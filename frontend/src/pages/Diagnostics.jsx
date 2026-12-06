@@ -14,6 +14,7 @@ import Step1Connect from './diagnostics/Step1Connect';
 import Step2Configure from './diagnostics/Step2Configure';
 import Step3Review from './diagnostics/Step3Review';
 import Step4Collect from './diagnostics/Step4Collect';
+import PcapSummaryReport from './diagnostics/PcapSummaryReport';
 import { EMPTY_CUSTOM_RANGE, sinceIso, untilIso } from './diagnostics/timeRange';
 import { DEFAULT_AXONE_PARAMS, toAxoneQuery } from './diagnostics/axoneParams';
 
@@ -37,7 +38,7 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const Diagnostics = () => {
+const Diagnostics = ({ onNavigate }) => {
   // Saved defaults from the Settings page, read when this page opens.
   const [defaults] = useState(getSettings);
   const [host, setHost] = useState(defaults.host);
@@ -78,10 +79,18 @@ const Diagnostics = () => {
   const [collectError, setCollectError] = useState('');
   const cancelRef = useRef(null);
   const [download, setDownload] = useState(null);
+  const [pcapSummary, setPcapSummary] = useState({
+    packageId: null,
+    report: null,
+    error: '',
+    isLoading: false,
+  });
   const pollRef = useRef(null);
   const abortRef = useRef(null);
+  const pcapSummaryAbortRef = useRef(null);
 
   const isChecking = phase === 'checking';
+  const netshootSelected = selected.includes('netshoot');
   const info = STEP_INFO[step] || STEP_INFO[1];
 
   const stopPolling = () => {
@@ -276,8 +285,52 @@ const Diagnostics = () => {
       // not one captured when the effect was set up.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       if (corePreviewAbortRef.current) corePreviewAbortRef.current.abort();
+      if (pcapSummaryAbortRef.current) pcapSummaryAbortRef.current.abort();
     };
   }, []);
+
+  const analyzePcapSummary = async () => {
+    if (!download?.id) return;
+    if (pcapSummary.packageId === download.id && pcapSummary.isLoading) return;
+
+    if (pcapSummaryAbortRef.current) pcapSummaryAbortRef.current.abort();
+    const controller = new AbortController();
+    pcapSummaryAbortRef.current = controller;
+
+    setPcapSummary({
+      packageId: download.id,
+      report: null,
+      error: '',
+      isLoading: true,
+    });
+    try {
+      const response = await fetch(
+        `/api/logs/packages/${encodeURIComponent(download.id)}/netshoot-summary`,
+        { signal: controller.signal },
+      );
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.detail || `Could not load PCAP summaries (${response.status}).`);
+      }
+      if (!Array.isArray(body?.captures)) {
+        throw new Error('The backend returned an invalid PCAP summary.');
+      }
+      setPcapSummary({
+        packageId: download.id,
+        report: body,
+        error: '',
+        isLoading: false,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setPcapSummary({
+        packageId: download.id,
+        report: null,
+        error: err.message || 'Could not load PCAP summaries.',
+        isLoading: false,
+      });
+    }
+  };
 
   const toggleService = (id) => {
     // Scan the node the first time Core Dumps is selected.
@@ -290,6 +343,7 @@ const Diagnostics = () => {
   };
 
   const selectedServices = SERVICES.filter((service) => selected.includes(service.id));
+  const pcapSummaryForCurrentPackage = pcapSummary.packageId === download?.id;
 
   const resetCheck = () => {
     setPhase('idle');
@@ -458,8 +512,48 @@ const Diagnostics = () => {
             collect={collect}
             collectError={collectError}
             download={download}
+            selectedServices={selected}
+            serviceProgress={collect?.services || []}
             onBack={handleBackFromCollect}
+            onNavigate={onNavigate}
           />
+        )}
+
+        {step === 4 && netshootSelected && download && (
+          pcapSummaryForCurrentPackage && pcapSummary.report ? (
+            <PcapSummaryReport report={pcapSummary.report} />
+          ) : (
+            <section className="section-narrow pcap-summary" aria-live="polite">
+              <div className="card">
+                <h3 className="card-title">Network capture overview</h3>
+                <p className="card-subtitle">
+                  Review protocol, endpoint, TCP, and DNS summaries for the collected PCAPs.
+                </p>
+                {pcapSummaryForCurrentPackage && pcapSummary.error && (
+                  <div className="alert alert-error" role="alert">
+                    <strong>Could not load PCAP summaries</strong>
+                    <span>{pcapSummary.error}</span>
+                  </div>
+                )}
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={analyzePcapSummary}
+                    disabled={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+                    aria-busy={pcapSummaryForCurrentPackage && pcapSummary.isLoading}
+                  >
+                    {pcapSummaryForCurrentPackage && pcapSummary.isLoading && (
+                      <span className="btn-spinner" aria-hidden="true" />
+                    )}
+                    {pcapSummaryForCurrentPackage && pcapSummary.isLoading
+                      ? 'Loading summary…'
+                      : 'Show Summary'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )
         )}
       </div>
     </div>

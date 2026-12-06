@@ -1,11 +1,14 @@
 // Sends a diagnostic package to one of the /api/analysis endpoints and returns the JSON report.
 // Throws an Error with a readable message so callers can show it in an alert.
-async function post(path, form) {
+async function post(path, form, signal) {
   let response;
   try {
-    response = await fetch(path, { method: 'POST', body: form });
-  } catch {
-    throw new Error('Could not reach the backend. Is it running on port 8000?');
+    response = await fetch(path, { method: 'POST', body: form, signal });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Could not reach the backend. Is it running on port 8000?', {
+      cause: error,
+    });
   }
 
   const body = await response.json().catch(() => null);
@@ -28,8 +31,10 @@ function postZip(path, file, filename) {
 // Only these are uploaded from a picked folder, so large captures (netshoot pcaps, core
 // dumps) aren't sent just to be skipped. Add a folder here when its analyzer lands.
 const ANALYZED_FOLDERS = ['axone', 'logs'];
+export const NO_SUPPORTED_LOGS_MESSAGE =
+  'No supported logs found. axone/<name>.csv or logs/<namespace>/<pod>/<container>.log. UMF RTI files use umf_rti/,Netshoot PCAPs under netshoot/.';
 
-const splitPath = (file) => (file.webkitRelativePath || file.name).split('/');
+const splitPath = (file) => (file.relativePath || file.webkitRelativePath || file.name).split('/');
 
 // How many leading folders to drop so paths start at the package root. The browser includes
 // the picked folder's own name ("diagnostics-.../axone/x.csv"), and the package may sit a
@@ -57,13 +62,14 @@ export function packageFiles(files) {
 export const analyzeZip = (file, filename = 'logs.zip') =>
   postZip('/api/analysis/zip', file, filename);
 
+export const analyzeSavedPackage = (packageId, signal) =>
+  post(`/api/analysis/packages/${encodeURIComponent(packageId)}`, undefined, signal);
+
 // files: the FileList/array from a folder picker (<input webkitdirectory>)
 export const analyzeFolder = (files) => {
   const selected = packageFiles(files);
   if (selected.length === 0) {
-    return Promise.reject(
-      new Error('No analyzable logs in that folder. Pick the unzipped diagnostic package (it contains axone/ or logs/).'),
-    );
+    return Promise.reject(new Error(NO_SUPPORTED_LOGS_MESSAGE));
   }
   const form = new FormData();
   for (const { file, path } of selected) {

@@ -15,6 +15,8 @@ import logging
 
 from pathlib import Path
 
+from app.log_collection.progress import NETSHOOT_SERVICE_ID, tracker
+
 logger = logging.getLogger(__name__)
 
 ARCHIVE_PATH = "/captures/job-artifacts.zip"
@@ -279,15 +281,30 @@ def collect_worker_archive(
 ) -> Path:
     """Collect the completed ZIP from a single Netshoot Job."""
 
+    tracker.set_service_current(
+        NETSHOOT_SERVICE_ID,
+        "Starting Netshoot capture pods",
+    )
+
     pod_name = wait_for_worker_pod(
         core_api,
         job_name,
+    )
+
+    tracker.set_service_current(
+        NETSHOOT_SERVICE_ID,
+        "Capturing network traffic",
     )
 
     wait_for_archive(
         core_api,
         pod_name,
         timeout_seconds=duration_seconds + 120,
+    )
+
+    tracker.set_service_current(
+        NETSHOOT_SERVICE_ID,
+        "Retrieving PCAP archives",
     )
 
     return retrieve_capture_archive(
@@ -445,6 +462,10 @@ def collect_netshoot_captures(
         )
 
     finally:
+        tracker.set_service_current(
+            NETSHOOT_SERVICE_ID,
+            "Cleaning up Netshoot Jobs",
+        )
         cleanup_errors = cleanup_capture_jobs(
             batch_api,
             jobs_by_node,

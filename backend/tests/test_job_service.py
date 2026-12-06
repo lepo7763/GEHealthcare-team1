@@ -4,10 +4,12 @@ from app.network_diagnostics.job_service import (discover_targets_across_namespa
 
 
 from app.network_diagnostics.capture_worker import (load_capture_targets, resolve_capture_targets, build_tcpdump_command, start_capture_processes, 
-                                                    finish_capture_processes, inspect_pcap_file, summarize_capture_results, run_capture_session)
+                                                    finish_capture_processes, inspect_pcap_file, summarize_capture_results, run_capture_session,
+                                                    _summarize_tshark_fields)
 
 
 from app.network_diagnostics import worker_main
+from app.network_diagnostics import capture_worker
 
 from app.network_diagnostics.artifact_packaging import (
     create_capture_archive,
@@ -758,6 +760,69 @@ def test_inspect_pcap_missing(tmp_path):
     result = inspect_pcap_file(str(tmp_path / "missing.pcap"))
 
     assert result["status"] == "missing"
+
+
+def test_summarize_tshark_fields():
+    summary = _summarize_tshark_fields(
+        [
+            "eth:ethertype:ip:tcp:http\t120\t10.0.0.1\t10.0.0.2\t\t\t0\t0\t",
+            "eth:ethertype:ip:udp:dns\t80\t10.0.0.2\t10.0.0.1\t\t\t\t\t",
+            "eth:ethertype:ip:tcp\t60\t10.0.0.1\t10.0.0.2\t\t\t1\t1\t",
+            "eth:ethertype:ip:udp:dns\t90\t10.0.0.2\t10.0.0.1\t\t\t\t\t3",
+        ]
+    )
+
+    assert summary["status"] == "available"
+    assert summary["packet_count"] == 4
+    assert summary["total_bytes"] == 350
+    assert summary["tcp_retransmissions"] == 1
+    assert summary["tcp_resets"] == 1
+    assert summary["dns_nxdomain"] == 1
+    assert summary["protocols"] == [
+        {"name": "DNS", "packets": 2},
+        {"name": "HTTP", "packets": 1},
+        {"name": "TCP", "packets": 1},
+    ]
+    assert summary["top_endpoints"][0] == {
+        "address": "10.0.0.1",
+        "packets": 4,
+    }
+
+
+def test_summarize_pcap_with_tshark_uses_packet_fields(monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    command = []
+    process = SimpleNamespace(
+        stdout=io.StringIO(
+            "eth:ethertype:ip:tcp\t64\t10.0.0.1\t10.0.0.2\t\t\t\t\t\n"
+        ),
+        wait=lambda: 0,
+    )
+
+    monkeypatch.setattr(capture_worker.shutil, "which", lambda _: "tshark")
+
+    def fake_popen(args, **kwargs):
+        command.extend(args)
+        return process
+
+    monkeypatch.setattr(capture_worker.subprocess, "Popen", fake_popen)
+
+    summary = capture_worker.summarize_pcap_with_tshark("capture.pcap")
+
+    assert summary["status"] == "available"
+    assert summary["packet_count"] == 1
+    assert command[:7] == [
+        "tshark",
+        "-n",
+        "-r",
+        "capture.pcap",
+        "-T",
+        "fields",
+        "-E",
+    ]
+    assert ["-e", "frame.protocols"] == command[10:12]
 
 
 def test_summarize_preserves_interrupted_pcap(tmp_path):

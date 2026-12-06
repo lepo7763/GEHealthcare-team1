@@ -2,11 +2,28 @@ from typing import List
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
+from app.diagnostics import packages as diagnostic_packages
+
 from .privacy import scan_log_archive
 from .schemas import AnalysisReport, PrivacyReport
 from .service import analyze_log_archive, analyze_log_folder, InvalidLogArchiveError
 
 router = APIRouter(prefix="/api/analysis", tags=["Log Analysis"])
+
+
+@router.post("/packages/{package_id}", response_model=AnalysisReport)
+def analyze_saved_log_package(package_id: str):
+    package = diagnostic_packages.get(package_id)
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That package is no longer available. Run the collection again.",
+        )
+    try:
+        with open(package.path, "rb") as archive:
+            return analyze_log_archive(archive)
+    except InvalidLogArchiveError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/zip", response_model=AnalysisReport)
