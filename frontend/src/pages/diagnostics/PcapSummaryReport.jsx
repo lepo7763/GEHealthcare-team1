@@ -10,7 +10,8 @@ const captureTarget = (capture) => {
 
 const PcapSummaryReport = ({ report }) => {
   const captures = Array.isArray(report?.captures) ? report.captures : [];
-  const analyzed = captures.filter(
+  const pcapFiles = captures.filter((capture) => capture.pcap_file);
+  const analyzed = pcapFiles.filter(
     (capture) => capture.tshark_summary?.status === 'available',
   );
   const totals = analyzed.reduce(
@@ -42,9 +43,22 @@ const PcapSummaryReport = ({ report }) => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
   const maxProtocolCount = Math.max(1, ...protocolRows.map(([, count]) => count));
-  const unavailable = captures.filter(
-    (capture) => capture.tshark_summary && capture.tshark_summary.status !== 'available',
+  const unavailable = pcapFiles.filter(
+    (capture) => capture.tshark_summary?.status !== 'available',
   );
+  const conclusion = pcapFiles.length === 0
+    ? 'No PCAP files were included, so no network conclusion is available.'
+    : analyzed.length === 0
+      ? `No TShark summaries were available for the ${pcapFiles.length} PCAP files.`
+      : [
+        `${analyzed.length} of ${pcapFiles.length} PCAP files were summarized, covering ${formatNumber(totals.packets)} packets.`,
+        totals.resets || totals.retransmissions
+          ? `The summaries reported ${formatNumber(totals.resets)} TCP resets and ${formatNumber(totals.retransmissions)} retransmissions.`
+          : 'No TCP resets or retransmissions were reported in the summarized captures.',
+        totals.nxdomain
+          ? `The summaries reported ${formatNumber(totals.nxdomain)} DNS NXDOMAIN responses.`
+          : 'No DNS NXDOMAIN responses were reported in the summarized captures.',
+      ].join(' ');
   return (
     <div className="page-stack pcap-summary" aria-labelledby="pcap-summary-title">
       <section className="card">
@@ -62,7 +76,7 @@ const PcapSummaryReport = ({ report }) => {
       {captures.length === 0 ? (
         <section className="card">
           <p className="check-detail" style={{ margin: 0 }}>
-            No PCAP captures were included in this package.
+            No PCAP files were included in this package.
           </p>
         </section>
       ) : (
@@ -174,7 +188,9 @@ const PcapSummaryReport = ({ report }) => {
                 <strong>Some PCAPs could not be summarized</strong>
                 {unavailable.map((capture) => (
                   <span className="pcap-summary-message" key={`${capture.node}-${capture.pcap_file}`}>
-                    {captureTarget(capture)}: {capture.tshark_summary.message || capture.tshark_summary.status}
+                    {captureTarget(capture)}: {capture.tshark_summary?.message
+                      || capture.tshark_summary?.status
+                      || 'No TShark summary was generated.'}
                   </span>
                 ))}
               </div>
@@ -209,6 +225,11 @@ const PcapSummaryReport = ({ report }) => {
           </section>
         </>
       )}
+
+      <section className="card" aria-labelledby="pcap-conclusion-title">
+        <h3 id="pcap-conclusion-title" className="card-title">Conclusion</h3>
+        <p className="check-detail" style={{ marginBottom: 0 }}>{conclusion}</p>
+      </section>
     </div>
   );
 };

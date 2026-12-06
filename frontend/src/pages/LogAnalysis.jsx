@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import './pages.css';
 
 import AnalysisReport from './logAnalysis/AnalysisReport';
-import PcapSummaryReport from './diagnostics/PcapSummaryReport';
+import NetshootReport from './logAnalysis/NetshootReport';
 import { SERVICES } from './diagnostics/constants';
 import ZipUpload from './logAnalysis/ZipUpload';
 import { analyzeFolder, analyzeSavedPackage, analyzeZip } from './logAnalysis/analyzeZip';
@@ -38,8 +38,6 @@ const LogAnalysis = ({ collectionContext }) => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState(null);
-  const [isScrolling, setIsScrolling] = useState(false);
-  const scrollTimer = useRef(null);
   const [activeTabId, setActiveTabId] = useState(
     () => (collectionContext?.packageId
       ? SERVICE_TABS.find((service) => selectedServices.includes(service.id))?.id
@@ -59,9 +57,6 @@ const LogAnalysis = ({ collectionContext }) => {
   });
 
   const activeService = SERVICE_TABS.find((service) => service.id === activeTabId);
-  const isDarkTerminal = activeTabId === 'netshoot'
-    || Boolean(LOG_TOOL_FILTERS[activeTabId])
-    || (activeTabId === LOCAL_PACKAGE_TAB && Boolean(report));
   const activeServiceProgress = collectionContext?.serviceProgress?.find(
     (service) => service.id === activeTabId,
   );
@@ -87,14 +82,6 @@ const LogAnalysis = ({ collectionContext }) => {
     setActiveTabId(nextTabId);
     document.getElementById(`log-analysis-tab-${nextTabId}`)?.focus();
   };
-
-  const handleWorkspaceScroll = () => {
-    setIsScrolling(true);
-    clearTimeout(scrollTimer.current);
-    scrollTimer.current = setTimeout(() => setIsScrolling(false), 700);
-  };
-
-  useEffect(() => () => clearTimeout(scrollTimer.current), []);
 
   useEffect(() => {
     if (!collectionContext?.packageId) return undefined;
@@ -225,22 +212,17 @@ const LogAnalysis = ({ collectionContext }) => {
 
       <section
         id="log-analysis-result"
-        className={[
-          'log-analysis-result-workspace',
-          isScrolling && 'is-scrolling',
-          isDarkTerminal && 'is-dark-terminal',
-        ].filter(Boolean).join(' ')}
+        className="log-analysis-result-workspace"
         role="tabpanel"
         aria-labelledby={`log-analysis-tab-${activeTabId}`}
         tabIndex={0}
-        onScroll={handleWorkspaceScroll}
       >
         {activeTabId === LOCAL_PACKAGE_TAB && (report ? (
-          <div className="log-analysis-terminal">
-            <div className="log-analysis-terminal-toolbar">
+          <div className="log-analysis-content">
+            <div className="log-analysis-content-toolbar">
               <button
                 type="button"
-                className="log-analysis-terminal-link"
+                className="log-analysis-content-link"
                 onClick={() => setReport(null)}
               >
                 Analyze another package
@@ -270,7 +252,7 @@ const LogAnalysis = ({ collectionContext }) => {
         ))}
 
         {activeTabId === 'netshoot' && (
-          <div className="log-analysis-terminal">
+          <div className="log-analysis-content">
             {pcapSummary.isLoading && (
               <p className="log-analysis-state" role="status">Loading network capture summary…</p>
             )}
@@ -280,12 +262,12 @@ const LogAnalysis = ({ collectionContext }) => {
                 <span>{pcapSummary.error}</span>
               </div>
             )}
-            {pcapSummary.report && <PcapSummaryReport report={pcapSummary.report} />}
+            {pcapSummary.report && <NetshootReport report={pcapSummary.report} />}
           </div>
         )}
 
         {LOG_TOOL_FILTERS[activeTabId] && (
-          <div className="log-analysis-terminal">
+          <div className="log-analysis-content">
             {collectionLog.isLoading && (
               <p className="log-analysis-state" role="status">Analyzing collected logs…</p>
             )}

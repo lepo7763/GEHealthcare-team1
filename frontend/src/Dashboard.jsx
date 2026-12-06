@@ -236,10 +236,7 @@ const Dashboard = ({ user, onSignOut }) => {
       </aside>
 
       {/* EDS MAIN WORKSPACE / CONTENT CANVAS */}
-      <main
-        className={`eds-main-workspace ${activeTab === 'log_analysis' ? 'log-analysis-workspace' : ''}`}
-        role="main"
-      >
+      <main className="eds-main-workspace" role="main">
         <header className="eds-topbar">
           <div className="eds-topbar-left">
             <h1 className="eds-topbar-title">{currentItem.label}</h1>

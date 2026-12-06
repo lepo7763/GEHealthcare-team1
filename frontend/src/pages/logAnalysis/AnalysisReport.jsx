@@ -68,7 +68,7 @@ const AnalysisReport = ({ report, toolFilter }) => {
   const pending = [
     ...new Set(
       report.skipped_files
-        .map((f) => f.split('/')[0])
+        .map((file) => file.split('/')[0])
         .filter((folder) => PENDING_LABELS[folder]),
     ),
   ];

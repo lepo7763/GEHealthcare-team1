@@ -266,25 +266,6 @@
   background-color: var(--eds-color-gray-50);
 }
 
-.eds-main-workspace.log-analysis-workspace {
-  overflow: hidden;
-}
-
-.eds-main-workspace.log-analysis-workspace .eds-canvas-body {
-  display: flex;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-}
-
-html:has(.log-analysis-workspace),
-body:has(.log-analysis-workspace),
-#root:has(.log-analysis-workspace) {
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-
 /* EDS APPLICATION TOPBAR (56px) */
 .eds-topbar {
   height: 56px;
