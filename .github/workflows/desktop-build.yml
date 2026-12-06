@@ -1,0 +1,159 @@
+name: Desktop build
+
+# Builds both desktop installers and republishes them to the "desktop-latest"
+# release, replacing the previous files. The release is marked Latest so it appears
+# in the repository sidebar. Release assets are not subject to the 500 MB Actions
+# artifact storage; older builds do not accumulate.
+#
+# Triggered on merges to main, on tags, and manually. Feature-branch pushes do not
+# build on purpose: a Linux+Windows run costs roughly 30 included minutes (Windows
+# bills at 2x) and the private plan includes about 2,000 Linux minutes per month.
+#
+# The rolling download URLs never change:
+#   .../releases/download/desktop-latest/iomt-analysis-tool-linux-x86_64.AppImage
+#   .../releases/download/desktop-latest/iomt-analysis-tool-win-x64.exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-build.txt
+
+      - name: Install backend and build dependencies
+        run: python -m pip install -r backend/requirements-build.txt
+
+      - name: Backend tests
+        working-directory: backend
+        # The firewall script test assumes `nft` is not installed; on a runner that
+        # ships it the test sees exit code 1 instead of 127. Everything else runs.
+        run: >-
+          python -m pytest -q
+          --deselect tests/test_firewall.py::test_script_frames_every_command_with_exit_codes
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        # Electron downloads lazily and electron-builder fetches its own copy, so the
+        # dependency install scripts are not needed.
+        run: npm ci --ignore-scripts
+
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: ${{ runner.os }}-electron-${{ hashFiles('desktop/package-lock.json') }}
+
+      - name: Build the AppImage
+        working-directory: desktop
+        run: npm run dist:linux
+
+      - name: Publish the AppImage to the rolling release
+        working-directory: desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view desktop-latest > /dev/null 2>&1; then
+            gh release create desktop-latest \
+              --title "Desktop latest build" \
+              --notes "Rolling release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
+              --latest || true
+          fi
+          gh release upload desktop-latest dist/*.AppImage --clobber
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # Nothing is signed for this sprint; do not let electron-builder look for a cert.
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-build.txt
+
+      - name: Install backend and build dependencies
+        run: python -m pip install -r backend/requirements-build.txt
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci --ignore-scripts
+
+      - name: Build the NSIS installer
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Publish the installer to the rolling release
+        working-directory: desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view desktop-latest > /dev/null 2>&1; then
+            gh release create desktop-latest \
+              --title "Desktop latest build" \
+              --notes "Rolling release: the newest Linux AppImage and Windows installer. Rebuilt on every merge to main." \
+              --latest || true
+          fi
+          gh release upload desktop-latest dist/*.exe --clobber

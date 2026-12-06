@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Build-only: PyInstaller >= 6.15 is the first release that supports Python 3.14.
+pyinstaller>=6.15

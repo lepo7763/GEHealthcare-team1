@@ -42,6 +42,30 @@ Run from inside `backend/`:
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+## Desktop entrypoint
+
+The Electron app starts the backend through `iomt_desktop.py`. Run it from inside
+`backend/`:
+
+```bash
+python -m iomt_desktop --port 8000 [--frontend-dir ../frontend/dist] [--watch-stdin]
+```
+
+`--frontend-dir` serves the built React app at `/` from the same origin as the API,
+which is what the packaged app uses. `--watch-stdin` makes the process exit when its
+parent closes stdin, so a crashed desktop app cannot leave an orphaned backend.
+
+A dependency-free build (no Python required on the target machine) comes from the
+PyInstaller spec:
+
+```bash
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --noconfirm --clean --distpath dist --workpath build iomt-backend.spec
+```
+
+`desktop/scripts/build-sidecar.mjs` wraps those steps and smoke-tests the result.
+PyInstaller cannot cross-compile: build Windows on Windows and Linux on Linux.
+
 ## Run the tests
 
 Run from inside `backend/`:
