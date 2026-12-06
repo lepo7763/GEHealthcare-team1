@@ -37,6 +37,11 @@ dist-ssr
 __pycache__
 .venv
 .pytest_cache
+
+# Desktop sidecar build outputs ("dist" above already covers backend/dist)
+/backend/build/
+/backend/dist/
+
 # Frontend generated files
 /frontend/node_modules/
 /frontend/dist/

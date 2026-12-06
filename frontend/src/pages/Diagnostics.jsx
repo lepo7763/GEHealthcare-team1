@@ -271,6 +271,10 @@ const Diagnostics = () => {
     return () => {
       stopPolling();
       if (abortRef.current) abortRef.current.abort();
+      // These refs are stable for the component's lifetime. Reading .current in the
+      // cleanup is intentional: it aborts whichever request is in flight at unmount,
+      // not one captured when the effect was set up.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       if (corePreviewAbortRef.current) corePreviewAbortRef.current.abort();
     };
   }, []);
