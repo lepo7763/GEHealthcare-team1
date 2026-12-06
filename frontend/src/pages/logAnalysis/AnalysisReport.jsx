@@ -3,6 +3,7 @@ import { ChevronRightIcon } from 'lucide-react';
 
 import AxoneReport from './AxoneReport';
 import KubernetesReport from './KubernetesReport';
+import NetshootReport from './NetshootReport';
 import { NO_SUPPORTED_LOGS_MESSAGE } from './analyzeZip';
 
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -48,7 +49,6 @@ const PENDING_LABELS = {
   cms: 'CMS',
   'core-dumps': 'Core dumps',
   firewall: 'Firewall',
-  netshoot: 'Netshoot',
   prometheus: 'Prometheus',
   umf_rti: 'UMF/RTI',
 };
@@ -60,6 +60,12 @@ const AnalysisReport = ({ report, toolFilter }) => {
       report[t.id] &&
       (!toolFilter || toolFilter.includes(t.id)),
   );
+  const showNetshoot = Boolean(
+    report.tools_detected.includes('netshoot')
+      && report.netshoot
+      && (!toolFilter || toolFilter.includes('netshoot')),
+  );
+  const hasDetectedTools = detected.length > 0 || showNetshoot;
   // With a single tool there is nothing to choose between, so it starts open.
   const [open, setOpen] = useState(
     () => new Set(detected.length === 1 ? [detected[0].id] : []),
@@ -97,7 +103,7 @@ const AnalysisReport = ({ report, toolFilter }) => {
           <div>
             <h3 id="tools-title" className="card-title">Tools in this package</h3>
             <p className="card-subtitle">
-              {detected.length > 0
+              {hasDetectedTools
                 ? 'Every tool below was analyzed. Click a tool to show or hide its full report.'
                 : 'No supported log analyzers were found in this package.'}
               {report.collected_at && ` Collected ${new Date(report.collected_at).toLocaleString()}.`}
@@ -160,13 +166,15 @@ const AnalysisReport = ({ report, toolFilter }) => {
           ))}
         </ul>
 
-        {detected.length === 0 && (
+        {!hasDetectedTools && (
           <div className="alert alert-error log-analysis-empty-error" role="alert">
             <strong>Analysis failed</strong>
             <span>{NO_SUPPORTED_LOGS_MESSAGE}</span>
           </div>
         )}
       </section>
+
+      {showNetshoot && <NetshootReport report={report.netshoot} />}
 
       {problems.length > 0 && (
         <section className="card" aria-labelledby="problems-title">

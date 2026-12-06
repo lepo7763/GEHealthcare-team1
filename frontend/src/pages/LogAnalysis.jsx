@@ -157,11 +157,25 @@ const LogAnalysis = ({ collectionContext }) => {
   };
 
   return (
-    <div className="log-analysis-page">
-      <header className="log-analysis-page-header">
-        <h1>Log Analysis</h1>
-        <p>Upload a diagnostic package or switch tabs to view running tool results.</p>
-      </header>
+    <div className="log-analysis-page page-stack">
+      <section className="page-hero">
+        <div>
+          <span className="page-eyebrow">Diagnostic Artifacts</span>
+          <h2 className="page-title">Log Analysis</h2>
+          <p className="page-subtitle">
+            Upload a diagnostic package or switch tabs to inspect collected tool results.
+          </p>
+        </div>
+        {activeTabId === LOCAL_PACKAGE_TAB && report && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setReport(null)}
+          >
+            Analyze another package
+          </button>
+        )}
+      </section>
 
       <nav
         className="log-analysis-toolbar"
@@ -219,19 +233,10 @@ const LogAnalysis = ({ collectionContext }) => {
       >
         {activeTabId === LOCAL_PACKAGE_TAB && (report ? (
           <div className="log-analysis-content">
-            <div className="log-analysis-content-toolbar">
-              <button
-                type="button"
-                className="log-analysis-content-link"
-                onClick={() => setReport(null)}
-              >
-                Analyze another package
-              </button>
-            </div>
             <AnalysisReport report={report} />
           </div>
         ) : (
-          <section className="log-analysis-upload-zone" aria-label="Analyze a local package">
+          <section className="card log-analysis-upload-zone" aria-label="Analyze a local package">
             <ZipUpload
               variant="workspace"
               buttonLabel="Analyze"
@@ -254,7 +259,13 @@ const LogAnalysis = ({ collectionContext }) => {
         {activeTabId === 'netshoot' && (
           <div className="log-analysis-content">
             {pcapSummary.isLoading && (
-              <p className="log-analysis-state" role="status">Loading network capture summary…</p>
+              <section className="card" role="status" aria-busy="true">
+                <h3 className="card-title">Loading network capture summary</h3>
+                <p className="card-subtitle">Reading PCAP summaries from the diagnostic package…</p>
+                <div className="progress progress-indeterminate" aria-label="Loading network capture summary">
+                  <div className="progress-fill" />
+                </div>
+              </section>
             )}
             {pcapSummary.error && (
               <div className="alert alert-error" role="alert">
@@ -269,7 +280,13 @@ const LogAnalysis = ({ collectionContext }) => {
         {LOG_TOOL_FILTERS[activeTabId] && (
           <div className="log-analysis-content">
             {collectionLog.isLoading && (
-              <p className="log-analysis-state" role="status">Analyzing collected logs…</p>
+              <section className="card" role="status" aria-busy="true">
+                <h3 className="card-title">Analyzing collected logs</h3>
+                <p className="card-subtitle">Scanning collected logs for errors, warnings, and patterns…</p>
+                <div className="progress progress-indeterminate" aria-label="Analyzing collected logs">
+                  <div className="progress-fill" />
+                </div>
+              </section>
             )}
             {collectionLog.error && (
               <div className="alert alert-error" role="alert">
@@ -288,15 +305,20 @@ const LogAnalysis = ({ collectionContext }) => {
         )}
 
         {activeService && activeTabId !== 'netshoot' && !LOG_TOOL_FILTERS[activeTabId] && (
-          <div className="log-analysis-service-info">
-            <section className="log-analysis-state">
-              <h2>{activeService.name}</h2>
-              <p>
-                {activeServiceProgress?.error
-                  || 'This tool was collected, but interactive analysis is not available yet.'}
-              </p>
-            </section>
-          </div>
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h3 className="card-title">{activeService.name}</h3>
+                <p className="card-subtitle" style={{ marginBottom: 0 }}>
+                  {activeServiceProgress?.error
+                    || 'This tool was collected, but interactive analysis is not available yet.'}
+                </p>
+              </div>
+              <span className={`badge ${activeServiceProgress?.error ? 'badge-error' : 'badge-purple'}`}>
+                {activeServiceProgress?.error ? 'Error' : 'Collected'}
+              </span>
+            </div>
+          </section>
         )}
       </section>
     </div>
