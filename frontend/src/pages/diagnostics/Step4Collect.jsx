@@ -1,4 +1,8 @@
-import { SERVICE_STATUS_LABEL, STATUS_LABEL } from './constants';
+import {
+  ANALYSIS_BUTTON_SERVICE_IDS,
+  SERVICE_STATUS_LABEL,
+  STATUS_LABEL,
+} from './constants';
 import { formatBytes } from './coreDumps';
 
 const ServiceProgressCard = ({ service }) => {
@@ -78,6 +82,7 @@ const Step4Collect = ({
   const serviceErrors = services.filter((service) => service.status === 'error').length;
   const totalErrors = services.reduce((sum, service) => sum + (service.errors || 0), 0);
   const allDone = collectStatus === 'done';
+  const canAnalyze = selectedServices.some((id) => ANALYSIS_BUTTON_SERVICE_IDS.includes(id));
 
   return (
     <>
@@ -149,17 +154,19 @@ const Step4Collect = ({
               <a className="btn btn-primary" href={download.url} download={download.filename}>
                 Download diagnostic package ({formatBytes(download.sizeBytes)})
               </a>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => onNavigate?.('log_analysis', {
-                  packageId: download.id,
-                  services: selectedServices,
-                  serviceProgress,
-                })}
-              >
-                Analyze logs
-              </button>
+              {canAnalyze && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => onNavigate?.('log_analysis', {
+                    packageId: download.id,
+                    services: selectedServices,
+                    serviceProgress,
+                  })}
+                >
+                  Analyze
+                </button>
+              )}
             </div>
           )}
         </div>

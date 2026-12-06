@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './pages.css';
 
 import AnalysisReport from './logAnalysis/AnalysisReport';
@@ -11,16 +11,39 @@ const LOG_TOOL_FILTERS = {
   'container-logs': ['kubernetes'],
   'axone-logs': ['axone'],
 };
+const LOCAL_PACKAGE_TAB = 'local-package';
+const NO_LIVE_DATA_TOOLTIP =
+  'No active live data. Please run diagnostic tools first or upload a local package to analyze.';
+const SERVICE_TAB_ORDER = [
+  'container-logs',
+  'netshoot',
+  'umf-rti',
+  'axone-logs',
+];
+const SERVICE_TABS = SERVICE_TAB_ORDER
+  .map((id) => SERVICES.find((service) => service.id === id))
+  .filter(Boolean);
+const SERVICE_TAB_LABELS = {
+  'container-logs': 'Container Log Collection',
+  netshoot: 'Netshoot Network Capture',
+  'umf-rti': 'UMF RTI',
+  'axone-logs': 'Axone Logs',
+};
 
 // Upload a diagnostic package (the zip from Diagnostics, or that zip already extracted)
 // and see an analysis for each tool in it. Works without a cluster connection, since the
 // analysis only reads the uploaded files.
 const LogAnalysis = ({ collectionContext }) => {
+  const selectedServices = collectionContext?.services || [];
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState(null);
-  const [activeServiceId, setActiveServiceId] = useState(
-    () => collectionContext?.services?.[0] || '',
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollTimer = useRef(null);
+  const [activeTabId, setActiveTabId] = useState(
+    () => (collectionContext?.packageId
+      ? SERVICE_TABS.find((service) => selectedServices.includes(service.id))?.id
+      : null) || LOCAL_PACKAGE_TAB,
   );
   const [collectionLog, setCollectionLog] = useState({
     report: null,
@@ -35,18 +58,49 @@ const LogAnalysis = ({ collectionContext }) => {
     isLoading: Boolean(collectionContext?.services?.includes('netshoot')),
   });
 
-  const collectionTools = collectionContext
-    ? SERVICES.filter((service) => collectionContext.services?.includes(service.id))
-    : [];
-  const activeTool =
-    collectionTools.find((service) => service.id === activeServiceId) || collectionTools[0];
+  const activeService = SERVICE_TABS.find((service) => service.id === activeTabId);
+  const isDarkTerminal = activeTabId === 'netshoot'
+    || Boolean(LOG_TOOL_FILTERS[activeTabId])
+    || (activeTabId === LOCAL_PACKAGE_TAB && Boolean(report));
+  const activeServiceProgress = collectionContext?.serviceProgress?.find(
+    (service) => service.id === activeTabId,
+  );
+
+  const handleTabKeyDown = (event) => {
+    const enabledTabs = [
+      LOCAL_PACKAGE_TAB,
+      ...SERVICE_TABS
+        .filter((service) => selectedServices.includes(service.id) && collectionContext?.packageId)
+        .map((service) => service.id),
+    ];
+    const currentIndex = enabledTabs.indexOf(activeTabId);
+    let nextIndex;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % enabledTabs.length;
+    else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + enabledTabs.length) % enabledTabs.length;
+    } else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = enabledTabs.length - 1;
+    else return;
+
+    event.preventDefault();
+    const nextTabId = enabledTabs[nextIndex];
+    setActiveTabId(nextTabId);
+    document.getElementById(`log-analysis-tab-${nextTabId}`)?.focus();
+  };
+
+  const handleWorkspaceScroll = () => {
+    setIsScrolling(true);
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => setIsScrolling(false), 700);
+  };
+
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
 
   useEffect(() => {
     if (!collectionContext?.packageId) return undefined;
 
     let cancelled = false;
     const controller = new AbortController();
-    const selectedServices = collectionContext.services || [];
     const hasLogResults = selectedServices.some((id) => LOG_TOOL_FILTERS[id]);
 
     if (hasLogResults) {
@@ -115,129 +169,154 @@ const LogAnalysis = ({ collectionContext }) => {
     }
   };
 
-  const uploadPanel = (
-    <section className="card" aria-labelledby="upload-title">
-      <h3 id="upload-title" className="card-title">Analyze existing package</h3>
-      <p className="card-subtitle">
-        Upload a ZIP or choose an unzipped folder to analyze an existing package.
-      </p>
-
-      <ZipUpload
-        buttonLabel="Analyze"
-        busyLabel="Analyzing…"
-        isBusy={isAnalyzing}
-        allowFolder
-        onSubmit={runAnalysis}
-        onFileChange={() => { setError(''); setReport(null); }}
-      />
-
-      {error && (
-        <div className="alert alert-error" role="alert" style={{ marginTop: 'var(--eds-spacing-md)' }}>
-          <strong>Analysis failed</strong>
-          <span>{error}</span>
-        </div>
-      )}
-    </section>
-  );
-
   return (
-    <div className="page-stack">
-      <section className="page-hero">
-        <div>
-          <span className="page-eyebrow">Diagnostic Artifacts</span>
-          <h2 className="page-title">Log Analysis</h2>
-          <p className="page-subtitle">
-            Upload a diagnostic package to see what's wrong in each tool it collected.
-          </p>
-        </div>
-      </section>
+    <div className="log-analysis-page">
+      <header className="log-analysis-page-header">
+        <h1>Log Analysis</h1>
+        <p>Upload a diagnostic package or switch tabs to view running tool results.</p>
+      </header>
 
-      {collectionContext ? (
-        <>
-          <div className="collection-analysis-controls">
-            <section className="card" aria-labelledby="collection-tools-title">
-              <h3 id="collection-tools-title" className="card-title">Tools in this collection</h3>
-              <p className="card-subtitle">Select a tool to view its results.</p>
-              {collectionTools.length > 0 ? (
-                <div className="collection-result-tabs" role="group" aria-label="Collected tools">
-                  {collectionTools.map((service) => (
-                    <button
-                      key={service.id}
-                      type="button"
-                      className={`collection-result-tab ${activeTool?.id === service.id ? 'active' : ''}`}
-                      aria-pressed={activeTool?.id === service.id}
-                      onClick={() => setActiveServiceId(service.id)}
-                    >
-                      {service.name}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="check-detail">No tools were selected for this collection.</p>
-              )}
-            </section>
-            {uploadPanel}
+      <nav
+        className="log-analysis-toolbar"
+        role="tablist"
+        aria-label="Log analysis sources"
+        onKeyDown={handleTabKeyDown}
+      >
+        <button
+          id={`log-analysis-tab-${LOCAL_PACKAGE_TAB}`}
+          type="button"
+          className={`log-analysis-tab ${activeTabId === LOCAL_PACKAGE_TAB ? 'active' : ''}`}
+          role="tab"
+          aria-selected={activeTabId === LOCAL_PACKAGE_TAB}
+          aria-controls="log-analysis-result"
+          tabIndex={activeTabId === LOCAL_PACKAGE_TAB ? 0 : -1}
+          onClick={() => setActiveTabId(LOCAL_PACKAGE_TAB)}
+        >
+          Analyze Local Package
+        </button>
+        {SERVICE_TABS.map((service) => {
+          const enabled = Boolean(
+            collectionContext?.packageId && selectedServices.includes(service.id),
+          );
+          const tooltip = enabled
+            ? undefined
+            : collectionContext?.packageId
+              ? 'This tool was not selected for this collection.'
+              : NO_LIVE_DATA_TOOLTIP;
+          return (
+            <button
+              id={`log-analysis-tab-${service.id}`}
+              key={service.id}
+              type="button"
+              className={`log-analysis-tab ${activeTabId === service.id ? 'active' : ''}`}
+              role="tab"
+              aria-selected={activeTabId === service.id}
+              aria-controls="log-analysis-result"
+              tabIndex={activeTabId === service.id ? 0 : -1}
+              title={tooltip}
+              disabled={!enabled}
+              onClick={() => setActiveTabId(service.id)}
+            >
+              {SERVICE_TAB_LABELS[service.id] || service.name}
+            </button>
+          );
+        })}
+      </nav>
+
+      <section
+        id="log-analysis-result"
+        className={[
+          'log-analysis-result-workspace',
+          isScrolling && 'is-scrolling',
+          isDarkTerminal && 'is-dark-terminal',
+        ].filter(Boolean).join(' ')}
+        role="tabpanel"
+        aria-labelledby={`log-analysis-tab-${activeTabId}`}
+        tabIndex={0}
+        onScroll={handleWorkspaceScroll}
+      >
+        {activeTabId === LOCAL_PACKAGE_TAB && (report ? (
+          <div className="log-analysis-terminal">
+            <div className="log-analysis-terminal-toolbar">
+              <button
+                type="button"
+                className="log-analysis-terminal-link"
+                onClick={() => setReport(null)}
+              >
+                Analyze another package
+              </button>
+            </div>
+            <AnalysisReport report={report} />
           </div>
+        ) : (
+          <section className="log-analysis-upload-zone" aria-label="Analyze a local package">
+            <ZipUpload
+              variant="workspace"
+              buttonLabel="Analyze"
+              busyLabel="Analyzing…"
+              isBusy={isAnalyzing}
+              allowFolder
+              onSubmit={runAnalysis}
+              onFileChange={() => { setError(''); setReport(null); }}
+              onDropError={(dropError) => setError(dropError.message)}
+            />
+            {error && (
+              <div className="alert alert-error" role="alert">
+                <strong>Analysis failed</strong>
+                <span>{error}</span>
+              </div>
+            )}
+          </section>
+        ))}
 
-          {activeTool?.id === 'netshoot' && (
-            <section aria-live="polite">
-              {pcapSummary.isLoading && (
-                <div className="card" role="status">Loading network capture summary…</div>
-              )}
-              {pcapSummary.error && (
-                <div className="alert alert-error" role="alert">
-                  <strong>Could not load PCAP summaries</strong>
-                  <span>{pcapSummary.error}</span>
-                </div>
-              )}
-              {pcapSummary.report && <PcapSummaryReport report={pcapSummary.report} />}
-            </section>
-          )}
+        {activeTabId === 'netshoot' && (
+          <div className="log-analysis-terminal">
+            {pcapSummary.isLoading && (
+              <p className="log-analysis-state" role="status">Loading network capture summary…</p>
+            )}
+            {pcapSummary.error && (
+              <div className="alert alert-error" role="alert">
+                <strong>Could not load PCAP summaries</strong>
+                <span>{pcapSummary.error}</span>
+              </div>
+            )}
+            {pcapSummary.report && <PcapSummaryReport report={pcapSummary.report} />}
+          </div>
+        )}
 
-          {activeTool && LOG_TOOL_FILTERS[activeTool.id] && (
-            <section aria-live="polite">
-              {collectionLog.isLoading && (
-                <div className="card" role="status">Analyzing collected logs…</div>
-              )}
-              {collectionLog.error && (
-                <div className="alert alert-error" role="alert">
-                  <strong>Log analysis failed</strong>
-                  <span>{collectionLog.error}</span>
-                </div>
-              )}
-              {collectionLog.report && (
-                <AnalysisReport
-                  key={activeTool.id}
-                  report={collectionLog.report}
-                  toolFilter={LOG_TOOL_FILTERS[activeTool.id]}
-                />
-              )}
-            </section>
-          )}
+        {LOG_TOOL_FILTERS[activeTabId] && (
+          <div className="log-analysis-terminal">
+            {collectionLog.isLoading && (
+              <p className="log-analysis-state" role="status">Analyzing collected logs…</p>
+            )}
+            {collectionLog.error && (
+              <div className="alert alert-error" role="alert">
+                <strong>Analysis failed</strong>
+                <span>{collectionLog.error}</span>
+              </div>
+            )}
+            {collectionLog.report && (
+              <AnalysisReport
+                key={activeTabId}
+                report={collectionLog.report}
+                toolFilter={LOG_TOOL_FILTERS[activeTabId]}
+              />
+            )}
+          </div>
+        )}
 
-          {activeTool && activeTool.id !== 'netshoot' && !LOG_TOOL_FILTERS[activeTool.id] && (
-            <section className="card" aria-live="polite">
-              <h3 className="card-title">{activeTool.name}</h3>
-              <p className="check-detail">
-                {collectionContext.serviceProgress?.find((service) => service.id === activeTool.id)?.error
+        {activeService && activeTabId !== 'netshoot' && !LOG_TOOL_FILTERS[activeTabId] && (
+          <div className="log-analysis-service-info">
+            <section className="log-analysis-state">
+              <h2>{activeService.name}</h2>
+              <p>
+                {activeServiceProgress?.error
                   || 'This tool was collected, but interactive analysis is not available yet.'}
               </p>
             </section>
-          )}
-
-          {report && (
-            <section aria-labelledby="uploaded-report-title">
-              <h3 id="uploaded-report-title" className="card-title">Uploaded package results</h3>
-              <AnalysisReport report={report} />
-            </section>
-          )}
-        </>
-      ) : (
-        <>
-          {uploadPanel}
-          {report && <AnalysisReport report={report} />}
-        </>
-      )}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

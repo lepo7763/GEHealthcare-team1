@@ -31,8 +31,10 @@ function postZip(path, file, filename) {
 // Only these are uploaded from a picked folder, so large captures (netshoot pcaps, core
 // dumps) aren't sent just to be skipped. Add a folder here when its analyzer lands.
 const ANALYZED_FOLDERS = ['axone', 'logs'];
+export const NO_SUPPORTED_LOGS_MESSAGE =
+  'No supported logs found. axone/<name>.csv or logs/<namespace>/<pod>/<container>.log. UMF RTI files use umf_rti/,Netshoot PCAPs under netshoot/.';
 
-const splitPath = (file) => (file.webkitRelativePath || file.name).split('/');
+const splitPath = (file) => (file.relativePath || file.webkitRelativePath || file.name).split('/');
 
 // How many leading folders to drop so paths start at the package root. The browser includes
 // the picked folder's own name ("diagnostics-.../axone/x.csv"), and the package may sit a
@@ -67,9 +69,7 @@ export const analyzeSavedPackage = (packageId, signal) =>
 export const analyzeFolder = (files) => {
   const selected = packageFiles(files);
   if (selected.length === 0) {
-    return Promise.reject(
-      new Error('No analyzable logs in that folder. Pick the unzipped diagnostic package (it contains axone/ or logs/).'),
-    );
+    return Promise.reject(new Error(NO_SUPPORTED_LOGS_MESSAGE));
   }
   const form = new FormData();
   for (const { file, path } of selected) {

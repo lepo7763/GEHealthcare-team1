@@ -3,6 +3,7 @@ import { ChevronRightIcon } from 'lucide-react';
 
 import AxoneReport from './AxoneReport';
 import KubernetesReport from './KubernetesReport';
+import { NO_SUPPORTED_LOGS_MESSAGE } from './analyzeZip';
 
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
@@ -96,7 +97,9 @@ const AnalysisReport = ({ report, toolFilter }) => {
           <div>
             <h3 id="tools-title" className="card-title">Tools in this package</h3>
             <p className="card-subtitle">
-              Every tool below was analyzed. Click a tool to show or hide its full report.
+              {detected.length > 0
+                ? 'Every tool below was analyzed. Click a tool to show or hide its full report.'
+                : 'No supported log analyzers were found in this package.'}
               {report.collected_at && ` Collected ${new Date(report.collected_at).toLocaleString()}.`}
             </p>
           </div>
@@ -158,9 +161,10 @@ const AnalysisReport = ({ report, toolFilter }) => {
         </ul>
 
         {detected.length === 0 && (
-          <p className="check-detail" style={{ marginTop: 'var(--eds-spacing-sm)' }}>
-            No tool logs could be analyzed. See what was not collected below.
-          </p>
+          <div className="alert alert-error log-analysis-empty-error" role="alert">
+            <strong>Analysis failed</strong>
+            <span>{NO_SUPPORTED_LOGS_MESSAGE}</span>
+          </div>
         )}
       </section>
 

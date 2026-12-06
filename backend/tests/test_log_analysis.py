@@ -220,7 +220,11 @@ def test_zip_without_known_logs_returns_400():
     response = upload(make_zip({"README.txt": "hello"}))
 
     assert response.status_code == 400
-    assert "No logs found" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "No logs found" in detail
+    assert "umf_rti/" in detail
+    assert "netshoot/" in detail
+    assert "Wireshark" in detail
 
 
 def test_saved_package_can_be_analyzed_without_upload(tmp_path, monkeypatch):
