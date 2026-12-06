@@ -2,7 +2,7 @@
 
 :root {
   /* Typography */
-  --eds-font-family: 'Source Sans Pro', 'Source Sans 3', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --eds-font-family: 'Source Sans Pro', 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --eds-font-size-xs: 0.75rem;    /* 12px */
   --eds-font-size-sm: 0.875rem;   /* 14px */
   --eds-font-size-md: 1rem;       /* 16px */

@@ -5,6 +5,7 @@ import LockScreen from './LockScreen';
 import useIdleLock from './useIdleLock';
 import useSettings from './lib/useSettings';
 import { createPasswordVerifier, verifyPassword } from './lib/passwordVerifier';
+import { nameFromEmail, recordAuthEvent } from './lib/audit';
 
 const AUTH_SESSION_KEY = 'iomt-analysis-auth-session';
 const LOCK_KEY = 'iomt-analysis-ui-locked';
@@ -97,6 +98,7 @@ function App() {
   };
 
   const handleSignOut = () => {
+    recordAuthEvent('logout', currentUser);
     clearAuthStorage();
     setIsLockedState(false);
     setCurrentUser(null);
@@ -113,6 +115,7 @@ function App() {
   const handleSignIn = async (credentials, rememberMe) => {
     const user = {
       id: credentials.email || '12345',
+      name: nameFromEmail(credentials.email),
       role: 'Clinical IoMT Specialist',
     };
     const storage = rememberMe ? window.localStorage : window.sessionStorage;
@@ -129,6 +132,7 @@ function App() {
     if (verifier) storage.setItem(VERIFIER_KEY, JSON.stringify(verifier));
     setIsLocked(false);
     setCurrentUser(user);
+    recordAuthEvent('login', user);
   };
   // TODO: Verify the password with the backend instead of the stored verifier
   const handleUnlock = async (password) => {

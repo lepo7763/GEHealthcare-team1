@@ -10,6 +10,7 @@ import {
   FALLBACK_UMF_DOMAINS,
 } from './diagnostics/constants';
 import { getSettings } from '../lib/settings';
+import { auditHeaders } from '../lib/audit';
 import Step1Connect from './diagnostics/Step1Connect';
 import Step2Configure from './diagnostics/Step2Configure';
 import Step3Review from './diagnostics/Step3Review';
@@ -37,7 +38,7 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const Diagnostics = () => {
+const Diagnostics = ({ user }) => {
   // Saved defaults from the Settings page, read when this page opens.
   const [defaults] = useState(getSettings);
   const [host, setHost] = useState(defaults.host);
@@ -187,6 +188,7 @@ const Diagnostics = () => {
     // the browser downloads it like any file (straight to disk, any size).
     fetch(`/api/logs/packages?${params.toString()}`, {
       method: 'POST',
+      headers: auditHeaders(user),
       signal: controller.signal,
     })
       .then(async (res) => {

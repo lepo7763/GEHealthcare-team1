@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from app.audit.router import router as audit_router
 from app.health.router import router as health_router
 from app.log_collection.router import router as logs_router
 from app.network_diagnostics.router import router as network_router
@@ -67,6 +68,7 @@ def create_app(frontend_dir: str | None = None) -> FastAPI:
     app.include_router(core_dumps_router)
     app.include_router(firewall_router)
     app.include_router(resource_usage_router)
+    app.include_router(audit_router)
 
     # Prototype page for the "Analyze Package" step at /analysis/. Served by the backend itself
     # so it works offline in the lab and needs no CORS setup; will move into the React frontend.
