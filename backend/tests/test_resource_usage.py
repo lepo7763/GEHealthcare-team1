@@ -8,14 +8,16 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.resource_usage import router as ru_router
 from app.resource_usage.collector import (
+    NamespaceUsage,
     NodeUsage,
     PodUsage,
     Snapshot,
     component_for,
+    namespace_totals,
     parse_summary,
     take_snapshot,
 )
-from app.resource_usage.sampler import ResourceSampler
+from app.resource_usage.sampler import DEFAULT_INTERVAL_S, ResourceSampler
 
 NS = ("iomt-integration",)
 
@@ -193,3 +195,59 @@ def test_api_endpoints(monkeypatch):
 
     assert client.post("/api/resource-usage/reset").json() == {"status": "reset"}
     assert client.get("/api/resource-usage").json()["pods"] == []
+
+
+def test_default_interval_is_two_seconds(monkeypatch):
+    # Ethan's request: 5 s could miss short collection Jobs.
+    monkeypatch.delenv("RESOURCE_USAGE_INTERVAL_SECONDS", raising=False)
+    assert DEFAULT_INTERVAL_S == 2.0
+
+
+def test_namespace_totals_cover_every_namespace():
+    totals = namespace_totals(SUMMARY)
+    assert set(totals) == {"iomt-integration", "kube-system"}
+    ours = totals["iomt-integration"]
+    assert ours.pods == 2
+    assert ours.cpu_cores == 0.405
+    assert ours.memory_bytes == 70 * 2**20  # the UMF pod has no memory reading
+    assert totals["kube-system"].pods == 1
+
+
+def test_take_snapshot_includes_namespace_breakdown():
+    snap = take_snapshot(_FakeCore(), NS)
+    assert [t.namespace for t in snap.namespaces] == ["iomt-integration", "kube-system"]  # by memory
+
+
+def _ns_snap(t, namespaces, node_cpu=2.0, node_mem=1000):
+    return Snapshot(
+        time=f"2026-12-06T10:00:{t:02d}+00:00",
+        nodes=[NodeUsage("edge-1", node_cpu, 20.0, node_mem, 2000)],
+        pods=[],
+        quota=[],
+        namespaces=namespaces,
+    )
+
+
+def test_sampler_reports_namespaces_and_usage_outside_pods():
+    s = ResourceSampler(core_factory=lambda: None)
+    s.record(_ns_snap(0, [NamespaceUsage("pm", 10, 0.5, 600), NamespaceUsage("iomt-integration", 1, 0.01, 70)]))
+    s.record(_ns_snap(2, [NamespaceUsage("pm", 10, 1.5, 400), NamespaceUsage("iomt-integration", 2, 0.03, 90)]))
+    s.record(_ns_snap(4, [NamespaceUsage("pm", 10, 1.0, 500)]))  # our Job and backend gone
+
+    r = s.report()
+    by_ns = {n["namespace"]: n for n in r["namespaces"]}
+    pm = by_ns["pm"]
+    assert pm["present"] and not pm["ours"]
+    assert pm["cpu_cores_now"] == 1.0 and pm["cpu_cores_peak"] == 1.5 and pm["cpu_cores_avg"] == 1.0
+    assert pm["memory_bytes_now"] == 500 and pm["memory_bytes_peak"] == 600
+    ours = by_ns["iomt-integration"]
+    assert ours["ours"] and not ours["present"]
+    assert ours["memory_bytes_now"] is None and ours["memory_bytes_peak"] == 90
+    assert [n["namespace"] for n in r["namespaces"]] == ["pm", "iomt-integration"]  # present first, by memory
+    # Node 2.0 cores / 1000 B; pods 1.0 cores / 500 B -> the rest is outside pods.
+    assert r["outside_pods"] == {"cpu_cores": 1.0, "memory_bytes": 500}
+
+    s.reset()
+    # Reset drops the aggregates; the latest reading still describes the node now.
+    assert s.report()["namespaces"] == []
+    assert s.report()["outside_pods"] == {"cpu_cores": 1.0, "memory_bytes": 500}

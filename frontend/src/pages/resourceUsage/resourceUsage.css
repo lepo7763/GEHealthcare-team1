@@ -134,3 +134,42 @@
 .ru-table td.analysis-num {
   text-align: right;
 }
+
+.ru-share-cell {
+  min-width: 140px;
+}
+
+.ru-share {
+  display: flex;
+  align-items: center;
+  gap: var(--eds-spacing-xs);
+}
+
+.ru-share-track {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--eds-radius-full);
+  background: var(--eds-color-purple-subtle);
+  overflow: hidden;
+}
+
+.ru-share-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--eds-color-purple);
+}
+
+.ru-share .analysis-num {
+  min-width: 3.5em;
+  text-align: right;
+}
+
+.ru-row-muted td {
+  color: var(--eds-color-gray-500);
+}
+
+.ru-row-outside td {
+  border-top: 2px solid var(--eds-color-gray-100);
+  font-style: normal;
+  background: var(--eds-color-gray-50);
+}

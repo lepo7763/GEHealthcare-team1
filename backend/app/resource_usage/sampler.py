@@ -21,8 +21,11 @@ from app.resource_usage.collector import Snapshot, take_snapshot, watched_namesp
 
 log = logging.getLogger(__name__)
 
-DEFAULT_INTERVAL_S = float(os.environ.get("RESOURCE_USAGE_INTERVAL_SECONDS", "5"))
-HISTORY_POINTS = int(os.environ.get("RESOURCE_USAGE_HISTORY_POINTS", "720"))  # 1 h at 5 s
+# 2 s so short collection Jobs are caught. The kubelet itself refreshes pod
+# stats roughly every 10 s, so consecutive samples can repeat a reading; the
+# shorter interval mainly means a Job is seen as soon as its first stats exist.
+DEFAULT_INTERVAL_S = float(os.environ.get("RESOURCE_USAGE_INTERVAL_SECONDS", "2"))
+HISTORY_POINTS = int(os.environ.get("RESOURCE_USAGE_HISTORY_POINTS", "1800"))  # 1 h at 2 s
 MAX_PODS = 200
 
 
@@ -88,6 +91,46 @@ class _PodAgg:
         }
 
 
+class _NamespaceAgg:
+    """Running totals for one namespace, summed over its pods at each sample."""
+
+    def __init__(self, namespace: str) -> None:
+        self.namespace = namespace
+        self.samples = 0
+        self.cpu_sum = 0.0
+        self.cpu_peak = 0.0
+        self.mem_sum = 0
+        self.mem_peak = 0
+        self.pods_now = 0
+        self.cpu_now = 0.0
+        self.mem_now = 0
+
+    def add(self, usage) -> None:
+        self.samples += 1
+        self.cpu_sum += usage.cpu_cores
+        self.mem_sum += usage.memory_bytes
+        self.cpu_peak = max(self.cpu_peak, usage.cpu_cores)
+        self.mem_peak = max(self.mem_peak, usage.memory_bytes)
+        self.pods_now = usage.pods
+        self.cpu_now = usage.cpu_cores
+        self.mem_now = usage.memory_bytes
+
+    def to_dict(self, present: bool, ours: bool) -> dict:
+        n = self.samples or 1
+        return {
+            "namespace": self.namespace,
+            "ours": ours,
+            "present": present,
+            "pods": self.pods_now if present else 0,
+            "cpu_cores_now": round(self.cpu_now, 4) if present else None,
+            "cpu_cores_avg": round(self.cpu_sum / n, 4),
+            "cpu_cores_peak": round(self.cpu_peak, 4),
+            "memory_bytes_now": self.mem_now if present else None,
+            "memory_bytes_avg": int(self.mem_sum / n),
+            "memory_bytes_peak": self.mem_peak,
+        }
+
+
 class ResourceSampler:
     def __init__(
         self,
@@ -103,6 +146,8 @@ class ResourceSampler:
         self._history: deque = deque(maxlen=history_points)
         self._pods: dict[tuple[str, str], _PodAgg] = {}
         self._running_keys: set[tuple[str, str]] = set()
+        self._namespaces: dict[str, _NamespaceAgg] = {}
+        self._present_ns: set[str] = set()
         self._latest: Optional[Snapshot] = None
         self._last_error: Optional[str] = None
         self._started_at: Optional[str] = None
@@ -166,6 +211,10 @@ class ResourceSampler:
                     agg = self._pods[key] = _PodAgg(pod.namespace, pod.name, pod.component, snap.time)
                 agg.add(pod, snap.time)
             self._running_keys = running
+            self._present_ns = set()
+            for usage in snap.namespaces:
+                self._present_ns.add(usage.namespace)
+                self._namespaces.setdefault(usage.namespace, _NamespaceAgg(usage.namespace)).add(usage)
             if len(self._pods) > MAX_PODS:
                 finished = sorted(
                     (a for k, a in self._pods.items() if k not in running), key=lambda a: a.last_seen
@@ -178,6 +227,8 @@ class ResourceSampler:
             self._history.clear()
             self._pods.clear()
             self._running_keys = set()
+            self._namespaces.clear()
+            self._present_ns = set()
             self._started_at = datetime.now(timezone.utc).isoformat()
 
     def report(self) -> dict:
@@ -204,6 +255,24 @@ class ResourceSampler:
                 "node_cpu_cores": max((h["node_cpu_cores"] for h in history), default=None),
                 "node_memory_bytes": max((h["node_memory_bytes"] for h in history), default=None),
             }
+            ours = set(watched_namespaces())
+            namespaces = sorted(
+                (a.to_dict(a.namespace in self._present_ns, a.namespace in ours) for a in self._namespaces.values()),
+                key=lambda d: (d["memory_bytes_now"] or 0, d["memory_bytes_peak"]),
+                reverse=True,
+            )
+            # What the node uses outside every pod: k3s itself, the OS, system
+            # services, kernel memory. Often the biggest line on the MiniEdge.
+            outside_pods = None
+            if snap and snap.nodes and snap.namespaces:
+                pods_cpu = sum(t.cpu_cores for t in snap.namespaces)
+                pods_mem = sum(t.memory_bytes for t in snap.namespaces)
+                node_cpu = sum(n.cpu_cores or 0 for n in snap.nodes)
+                node_mem = sum(n.memory_bytes or 0 for n in snap.nodes)
+                outside_pods = {
+                    "cpu_cores": round(max(node_cpu - pods_cpu, 0.0), 4),
+                    "memory_bytes": max(node_mem - pods_mem, 0),
+                }
             return {
                 "sampler": {
                     "running": self.running,
@@ -233,6 +302,8 @@ class ResourceSampler:
                 "quota": snap.quota if snap else [],
                 "components": sorted(components.values(), key=lambda c: c["component"]),
                 "pods": pods,
+                "namespaces": namespaces,
+                "outside_pods": outside_pods,
                 "history": history,
             }
 

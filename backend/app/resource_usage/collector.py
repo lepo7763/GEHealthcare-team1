@@ -68,11 +68,21 @@ class NodeUsage:
 
 
 @dataclass
+class NamespaceUsage:
+    namespace: str
+    pods: int
+    cpu_cores: float
+    memory_bytes: int
+
+
+@dataclass
 class Snapshot:
     time: str
     nodes: list[NodeUsage]
     pods: list[PodUsage]  # only pods in the watched namespaces
     quota: list[dict]
+    # Every namespace on the node(s), so the panel can show who else uses the box.
+    namespaces: list[NamespaceUsage] = field(default_factory=list)
 
     @property
     def app_cpu_cores(self) -> float:
@@ -138,6 +148,20 @@ def parse_summary(summary: dict, namespaces: tuple[str, ...], pod_labels: dict) 
     return node_part, pods
 
 
+def namespace_totals(summary: dict) -> dict[str, NamespaceUsage]:
+    """CPU / memory per namespace across all pods in one kubelet Summary."""
+    totals: dict[str, NamespaceUsage] = {}
+    for pod in summary.get("pods") or []:
+        ns = (pod.get("podRef") or {}).get("namespace")
+        if not ns:
+            continue
+        t = totals.setdefault(ns, NamespaceUsage(ns, 0, 0.0, 0))
+        t.pods += 1
+        t.cpu_cores += _cores(pod.get("cpu")) or 0.0
+        t.memory_bytes += _working_set(pod.get("memory")) or 0
+    return totals
+
+
 def _quantity(value) -> Optional[float]:
     try:
         return float(parse_quantity(value))
@@ -172,11 +196,18 @@ def take_snapshot(core, namespaces: Optional[tuple[str, ...]] = None) -> Snapsho
             labels[(ns, p.metadata.name)] = p.metadata.labels or {}
 
     nodes, pods = [], []
+    ns_totals: dict[str, NamespaceUsage] = {}
     for n in core.list_node(_request_timeout=10).items:
         raw = core.connect_get_node_proxy_with_path(
             n.metadata.name, "stats/summary", _preload_content=False, _request_timeout=10
         )
-        node_part, node_pods = parse_summary(json.loads(raw.data), namespaces, labels)
+        summary = json.loads(raw.data)
+        node_part, node_pods = parse_summary(summary, namespaces, labels)
+        for ns, t in namespace_totals(summary).items():
+            acc = ns_totals.setdefault(ns, NamespaceUsage(ns, 0, 0.0, 0))
+            acc.pods += t.pods
+            acc.cpu_cores += t.cpu_cores
+            acc.memory_bytes += t.memory_bytes
         cap = n.status.allocatable or n.status.capacity or {}
         nodes.append(
             NodeUsage(
@@ -198,4 +229,5 @@ def take_snapshot(core, namespaces: Optional[tuple[str, ...]] = None) -> Snapsho
         nodes=nodes,
         pods=pods,
         quota=quota,
+        namespaces=sorted(ns_totals.values(), key=lambda t: t.memory_bytes, reverse=True),
     )

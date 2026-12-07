@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import './pages.css';
 import './resourceUsage/resourceUsage.css';
 import UsageChart from './resourceUsage/UsageChart';
+import NamespaceBreakdown from './resourceUsage/NamespaceBreakdown';
 import {
   formatBytes,
   formatCores,
@@ -189,6 +190,8 @@ const ResourceUsage = () => {
         </div>
       </section>
 
+      <NamespaceBreakdown namespaces={data?.namespaces} outsidePods={data?.outside_pods} node={node} />
+
       <section className="card">
         <div className="card-header">
           <div>
@@ -278,8 +281,9 @@ const ResourceUsage = () => {
           <h3 className="card-title">How this is measured</h3>
           <ul className="ru-notes">
             <li>
-              Sampled every {sampler?.interval_seconds ?? 5}s from the kubelet Summary API; metrics-server is not
-              available on the MiniEdge.
+              Sampled every {sampler?.interval_seconds ?? 2}s from the kubelet Summary API; metrics-server is not
+              available on the MiniEdge. The kubelet refreshes pod stats about every 10s, so neighbouring samples
+              can repeat a value.
             </li>
             <li>Memory is the working set, the number the kernel uses for OOM decisions.</li>
             <li>
