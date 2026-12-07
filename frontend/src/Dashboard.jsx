@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import './Dashboard.css';
 
+import Environments from './pages/Environments';
 import Diagnostics from './pages/Diagnostics';
 import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
@@ -9,6 +10,18 @@ import ResourceUsage from './pages/ResourceUsage';
 import Settings from './pages/Settings';
 
 const NAV_ITEMS = [
+  {
+    id: 'environments',
+    label: 'Environments',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="5" r="2"></circle>
+        <circle cx="5" cy="19" r="2"></circle>
+        <circle cx="19" cy="19" r="2"></circle>
+        <path d="M12 7v4M12 11l-6 6M12 11l6 6"></path>
+      </svg>
+    ),
+  },
   {
     id: 'diagnostics',
     label: 'Diagnostics',
@@ -103,6 +116,8 @@ const Dashboard = ({ user, onSignOut }) => {
 
   const renderActivePage = () => {
     switch (activeTab) {
+      case 'environments':
+        return <Environments onNavigate={navigate} />;
       case 'diagnostics':
         return <Diagnostics onNavigate={navigate} />;
       case 'log_analysis':

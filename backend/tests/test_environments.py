@@ -245,3 +245,89 @@ def test_blank_host_returns_422():
 def test_invalid_port_returns_422():
     assert _post(port=0).status_code == 422
     assert _post(port=70000).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Discovery
+# ---------------------------------------------------------------------------
+
+DISCOVERY = "app.environments.discovery"
+
+
+def _discover(body, sweep, arp=None, peers=None, locals_=("192.168.0.9",), gateway=None, nodes=()):
+    load, contexts = _patch_kubeconfig()
+    with patch(f"{SERVICE}.socket.create_connection"), load, contexts, _patch_auth_api(
+        _auth_api(True)
+    ), patch(f"{DISCOVERY}.sweep_subnet", return_value=sweep), patch(
+        f"{DISCOVERY}.arp_neighbours", return_value=arp or {}
+    ), patch(f"{DISCOVERY}.default_gateway", return_value=gateway), patch(
+        f"{DISCOVERY}.local_ipv4_addresses", return_value=list(locals_)
+    ), patch(f"{DISCOVERY}.connected_peers", return_value=peers or {}), patch(
+        f"{DISCOVERY}.client.VersionApi"
+    ) as ver, patch(f"{DISCOVERY}.client.CoreV1Api") as core:
+        ver.return_value.get_code.return_value.git_version = "v1.29.0"
+        core.return_value.list_node.return_value.items = list(nodes)
+        core.return_value.list_namespace.return_value.items = []
+        return test_client.post("/api/environments/discover", json=body)
+
+
+def test_discover_finds_devices_from_the_pcs_own_network():
+    response = _discover(
+        {"host": "192.168.0.3"},
+        sweep={"192.168.0.6": [3389]},
+        arp={"192.168.0.1": "aa:bb:cc:dd:ee:ff", "192.168.0.7": "11:22:33:44:55:66"},
+        gateway="192.168.0.1",
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    roles = {d["ip"]: d["role"] for d in body["devices"]}
+    assert roles["192.168.0.1"] == "gateway"
+    assert roles["192.168.0.3"] == "platform"
+    assert roles["192.168.0.6"] == "workstation"
+    assert roles["192.168.0.9"] == "workstation"  # this PC
+    assert roles["192.168.0.7"] == "device"  # found only through ARP
+    assert body["network"]["subnet"] == "192.168.0.0/24"
+
+
+def test_discover_without_host_picks_the_device_answering_on_6443():
+    response = _discover(
+        {},
+        sweep={"192.168.0.3": [6443, 22], "192.168.0.5": [3389]},
+        peers={"192.168.0.3": [22]},
+    )
+
+    body = response.json()
+    assert body["host"] == "192.168.0.3"
+    assert body["settings"]["kubernetes_api"] == "192.168.0.3:6443"
+    by_ip = {d["ip"]: d for d in body["devices"]}
+    assert by_ip["192.168.0.3"]["role"] == "platform"
+    assert by_ip["192.168.0.3"]["details"] == "Connected to this PC on port 22"
+
+
+def test_discover_without_host_and_no_kubernetes_reports_not_found():
+    response = _discover({}, sweep={"192.168.0.5": [3389]})
+
+    body = response.json()
+    assert body["ok"] is False
+    assert body["host"] == ""
+    assert body["reachability"]["status"] == "not_found"
+    assert len(body["devices"]) >= 1
+
+
+def test_discover_skips_sweep_on_public_address_and_without_local_network():
+    load, contexts = _patch_kubeconfig()
+    with patch(
+        f"{SERVICE}.socket.create_connection", side_effect=TimeoutError()
+    ), load, contexts, _patch_auth_api(_auth_api(False)), patch(
+        f"{DISCOVERY}.sweep_subnet"
+    ) as sweep, patch(f"{DISCOVERY}.local_ipv4_addresses", return_value=[]), patch(
+        f"{DISCOVERY}.connected_peers", return_value={}
+    ), patch(f"{DISCOVERY}.default_gateway", return_value=None):
+        response = test_client.post(
+            "/api/environments/discover", json={"host": "8.8.8.8"}
+        )
+
+    sweep.assert_not_called()
+    assert response.json()["devices"] == []
+    assert response.json()["ok"] is False

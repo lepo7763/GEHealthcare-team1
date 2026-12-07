@@ -1,0 +1,191 @@
+.env-topology {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: var(--eds-spacing-md);
+  padding: var(--eds-spacing-lg);
+  background: var(--eds-color-purple-faint);
+  border-radius: var(--eds-radius-md);
+}
+
+.env-tier {
+  display: flex;
+  gap: var(--eds-spacing-md);
+  justify-content: center;
+}
+
+.env-tier-wrap {
+  flex-wrap: wrap;
+}
+
+.env-line {
+  width: 1px;
+  height: 24px;
+  background: var(--eds-color-gray-200);
+}
+
+.env-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 190px;
+  padding: 10px 14px;
+  background: var(--eds-color-white);
+  border: 1px solid var(--eds-color-gray-200);
+  border-radius: var(--eds-radius-md);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+.env-device-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+
+button.env-device-main {
+  cursor: pointer;
+}
+
+.env-rename {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--eds-color-gray-500);
+  cursor: pointer;
+}
+
+.env-rename:hover {
+  background: var(--eds-color-purple-subtle);
+  color: var(--eds-color-purple);
+}
+
+.env-rename-input {
+  width: 100%;
+  padding: 2px 6px;
+  font: inherit;
+  font-weight: var(--eds-font-weight-semibold);
+  border: 1px solid var(--eds-color-purple);
+  border-radius: 4px;
+}
+
+.env-device.selectable:hover {
+  border-color: var(--eds-color-purple);
+}
+
+.env-device.selected {
+  border: 2px solid var(--eds-color-purple);
+  padding: 9px 13px;
+}
+
+.env-device-muted {
+  color: var(--eds-color-gray-700);
+}
+
+.env-device-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--eds-color-purple-subtle);
+  color: var(--eds-color-purple);
+}
+
+.env-device-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.env-device-name {
+  font-weight: var(--eds-font-weight-semibold);
+}
+
+.env-device-ip {
+  font-size: var(--eds-font-size-sm);
+  color: var(--eds-color-gray-700);
+}
+
+.env-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--eds-color-purple);
+}
+
+.env-facts {
+  display: grid;
+  gap: var(--eds-spacing-sm);
+  margin: var(--eds-spacing-md) 0 0;
+}
+
+.env-facts dt {
+  font-size: var(--eds-font-size-sm);
+  color: var(--eds-color-gray-700);
+}
+
+.env-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.env-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--eds-spacing-sm);
+  margin-top: var(--eds-spacing-md);
+}
+
+.env-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--eds-color-white);
+  border: 1px solid var(--eds-color-gray-200);
+  border-radius: var(--eds-radius-full);
+  font: inherit;
+  color: var(--eds-color-gray-700);
+  cursor: pointer;
+}
+
+.env-option:hover {
+  border-color: var(--eds-color-purple);
+}
+
+.env-option.active {
+  background: var(--eds-color-purple-subtle);
+  border-color: var(--eds-color-purple);
+  color: var(--eds-color-purple);
+  font-weight: var(--eds-font-weight-semibold);
+}
+
+.env-option-count {
+  font-size: var(--eds-font-size-sm);
+  opacity: 0.8;
+}
+
+/* Space between the last detail (namespaces) and the "Use … for diagnostics" button. */
+.env-facts + .action-row,
+.card-subtitle + .action-row {
+  margin-top: var(--eds-spacing-lg);
+}
+
+/* Space between the hint under the Platform IP field and the Discover button. */
+.form-row + .action-row {
+  margin-top: var(--eds-spacing-lg);
+}
