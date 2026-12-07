@@ -9,6 +9,8 @@ UMF_RTI_SERVICE_ID = "umf-rti"
 AXONE_LOGS_SERVICE_ID = "axone-logs"
 CORE_DUMPS_SERVICE_ID = "core-dumps"
 FIREWALL_SERVICE_ID = "firewall"
+NETSHOOT_SERVICE_ID = "netshoot"
+CMS_SERVICE_ID = "cms"
 PROMETHEUS_SERVICE_ID = "prometheus"
 
 CONTAINER_LOGS_LABEL = "Container Log Collection"
@@ -16,6 +18,8 @@ UMF_RTI_LABEL = "UMF RTI"
 AXONE_LOGS_LABEL = "Axone Logs"
 CORE_DUMPS_LABEL = "Core Dumps"
 FIREWALL_LABEL = "Firewall Settings"
+NETSHOOT_LABEL = "Netshoot Network Capture"
+CMS_LABEL = "CMS Snapshot"
 PROMETHEUS_LABEL = "Prometheus Database"
 
 # Statuses that mean a collection is actively running.
@@ -198,6 +202,15 @@ class ProgressTracker:
                 if increment:
                     service.errors += 1
                 service.error = message
+
+    def complete_service(self, service_id: str) -> None:
+        """Mark one service done while the rest of the collection keeps running."""
+        with self._lock:
+            service = _find_service(self._state, service_id)
+            if service:
+                service.status = "done"
+                service.completed = service.total
+                service.current = None
 
     def fail_service(self, service_id: str, message: str) -> None:
         with self._lock:

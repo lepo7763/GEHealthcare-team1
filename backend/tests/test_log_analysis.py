@@ -2,12 +2,13 @@ import io
 import json
 import zipfile
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 from kubernetes import client
 
 from app.main import app
-from app.core.k8s_client import get_core_v1_api
+from app.core.k8s_client import get_core_v1_api, get_batch_v1_api
 from app.log_analysis.service import classify_line, normalize_error
 
 test_client = TestClient(app)
@@ -118,8 +119,73 @@ def test_pattern_example_is_a_line_that_matched_that_pattern():
 
     report = upload(data).json()
 
-    examples = {p["example"] for p in report["top_errors"]}
+    examples = {p["example"] for p in report["kubernetes"]["top_errors"]}
     assert examples == {"ERROR first problem", "FATAL second problem"}
+
+
+def make_netshoot_capture_archive():
+    capture_manifest = {
+        "captures": [
+            {
+                "target": {"name": "api", "namespace": "iomt-dev-1"},
+                "pcap_file": "capture.pcap",
+                "pcap_status": "empty",
+                "packet_count": 0,
+            }
+        ]
+    }
+    capture_archive = io.BytesIO()
+    with zipfile.ZipFile(capture_archive, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(capture_manifest))
+        archive.writestr("capture.pcap", b"empty capture")
+    return capture_archive.getvalue()
+
+
+def test_netshoot_capture_archive_is_analyzed_from_diagnostic_zip():
+    diagnostic_archive = io.BytesIO()
+    with zipfile.ZipFile(diagnostic_archive, "w") as archive:
+        archive.writestr(
+            "netshoot/node-a/job-artifacts.zip",
+            make_netshoot_capture_archive(),
+        )
+
+    response = upload(diagnostic_archive.getvalue())
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["tools_detected"] == ["netshoot"]
+    assert report["netshoot"]["captures"] == [
+        {
+            "node": "node-a",
+            "target": {"name": "api", "namespace": "iomt-dev-1"},
+            "pcap_file": "capture.pcap",
+            "pcap_status": "empty",
+            "packet_count": 0,
+        }
+    ]
+
+
+def test_netshoot_capture_archive_is_analyzed_from_unzipped_folder():
+    response = test_client.post(
+        "/api/analysis/folder",
+        files=[
+            (
+                "files",
+                (
+                    "job-artifacts.zip",
+                    make_netshoot_capture_archive(),
+                    "application/zip",
+                ),
+            )
+        ],
+        data={"paths": ["diagnostic-package/netshoot/node-a/job-artifacts.zip"]},
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["tools_detected"] == ["netshoot"]
+    assert report["netshoot"]["captures"][0]["pcap_file"] == "capture.pcap"
+    assert report["netshoot"]["captures"][0]["packet_count"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -146,8 +212,10 @@ def test_report_counts_and_ranks_noisiest_container_first():
     response = upload(data)
 
     assert response.status_code == 200
-    report = response.json()
-    assert report["collected_at"] == "2026-10-16T15:00:00+00:00"
+    body = response.json()
+    assert body["collected_at"] == "2026-10-16T15:00:00+00:00"
+    assert body["tools_detected"] == ["kubernetes"]
+    report = body["kubernetes"]
     assert report["files_analyzed"] == 2
     assert report["total_lines"] == 5
     assert report["error_lines"] == 2
@@ -173,7 +241,7 @@ def test_previous_logs_mark_container_as_crashed():
         }
     )
 
-    report = upload(data).json()
+    report = upload(data).json()["kubernetes"]
 
     assert report["crashed_containers"] == ["iomt/monitor/api"]
     previous = [c for c in report["containers"] if c["is_previous"]]
@@ -213,11 +281,42 @@ def test_non_zip_upload_returns_400():
     assert "not a valid zip" in response.json()["detail"]
 
 
-def test_zip_without_container_logs_returns_400():
+def test_zip_without_known_logs_returns_400():
     response = upload(make_zip({"README.txt": "hello"}))
 
     assert response.status_code == 400
-    assert "No container logs found" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "No logs found" in detail
+    assert "netshoot/" in detail
+    assert "Wireshark" not in detail
+
+
+def test_saved_package_can_be_analyzed_without_upload(tmp_path, monkeypatch):
+    archive_path = tmp_path / "diagnostics.zip"
+    archive_path.write_bytes(
+        make_zip({"logs/ns/pod/app.log": "ERROR disk full\n"})
+    )
+    package = SimpleNamespace(path=str(archive_path))
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: package,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 200
+    assert response.json()["kubernetes"]["error_lines"] == 1
+
+
+def test_analyzing_missing_saved_package_returns_404(monkeypatch):
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: None,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 404
 
 
 def test_unexpected_files_are_skipped_not_fatal():
@@ -229,10 +328,10 @@ def test_unexpected_files_are_skipped_not_fatal():
         }
     )
 
-    report = upload(data).json()
+    body = upload(data).json()
 
-    assert report["files_analyzed"] == 1
-    assert len(report["skipped_files"]) == 2
+    assert body["kubernetes"]["files_analyzed"] == 1
+    assert len(body["skipped_files"]) == 2
 
 
 def test_invalid_utf8_bytes_do_not_crash_analysis():
@@ -240,7 +339,7 @@ def test_invalid_utf8_bytes_do_not_crash_analysis():
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("logs/ns/pod/app.log", b"ERROR bad byte \xff\xfe here\n")
 
-    report = upload(buf.getvalue()).json()
+    report = upload(buf.getvalue()).json()["kubernetes"]
 
     assert report["error_lines"] == 1
 
@@ -286,19 +385,21 @@ def test_zip_from_log_collection_endpoint_can_be_analyzed():
 
     mock_api.read_namespaced_pod_log.side_effect = fake_read_log
     app.dependency_overrides[get_core_v1_api] = lambda: mock_api
+    app.dependency_overrides[get_batch_v1_api] = (lambda: MagicMock(spec=client.BatchV1Api))
     try:
         collected = test_client.get("/api/logs/zip?throttle_delay_ms=0")
     finally:
         app.dependency_overrides.clear()
     assert collected.status_code == 200
 
-    report = upload(collected.content).json()
+    body = upload(collected.content).json()
+    report = body["kubernetes"]
 
     assert report["files_analyzed"] == 2
     assert report["crashed_containers"] == ["iomt/hub-api/api"]
     assert report["error_lines"] == 1
     assert report["warning_lines"] == 1
-    assert report["collected_at"] is not None
+    assert body["collected_at"] is not None
 
 
 # ---------------------------------------------------------------------------
@@ -334,13 +435,13 @@ def test_specific_cause_wins_over_generic_timeout():
 def test_unknown_error_has_no_suggestion():
     report = upload(make_zip({"logs/ns/pod/app.log": "ERROR something nobody has seen\n"})).json()
 
-    assert report["top_errors"][0]["recommendation"] is None
+    assert report["kubernetes"]["top_errors"][0]["recommendation"] is None
 
 
 def test_report_includes_suggestion_for_each_known_pattern():
     report = upload(
         make_zip({"logs/ns/pod/app.log": "ERROR upstream timed out after 900ms\n"})
-    ).json()
+    ).json()["kubernetes"]
 
     assert report["top_errors"][0]["recommendation"]["title"] == "Request timed out"
 

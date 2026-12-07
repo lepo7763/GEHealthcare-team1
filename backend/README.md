@@ -10,7 +10,8 @@ FastAPI service for the IoMT Analysis Tool. It currently exposes:
 - `GET /api/logs/demo.zip` — simulated package for UI development.
 - `GET /api/logs/export` — standalone Axone system log export in CSV or JSON.
 - `GET /api/umf-rti/domains` — DDS domain options for the UMF RTI capture.
-- `GET /api/core-dumps` — core files on the node, without downloading them.
+- `GET /api/core-dumps` — core/crash dump files on the node and in containers,
+  without downloading them.
 - `GET /api/firewall` — current node firewall snapshot and report.
 - `POST /api/analysis/zip` and `POST /api/analysis/privacy` — error summary and
   PHI/PII scan of a collected package.
@@ -41,6 +42,30 @@ Run from inside `backend/`:
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+## Desktop entrypoint
+
+The Electron app starts the backend through `iomt_desktop.py`. Run it from inside
+`backend/`:
+
+```bash
+python -m iomt_desktop --port 8000 [--frontend-dir ../frontend/dist] [--watch-stdin]
+```
+
+`--frontend-dir` serves the built React app at `/` from the same origin as the API,
+which is what the packaged app uses. `--watch-stdin` makes the process exit when its
+parent closes stdin, so a crashed desktop app cannot leave an orphaned backend.
+
+A dependency-free build (no Python required on the target machine) comes from the
+PyInstaller spec:
+
+```bash
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --noconfirm --clean --distpath dist --workpath build iomt-backend.spec
+```
+
+`desktop/scripts/build-sidecar.mjs` wraps those steps and smoke-tests the result.
+PyInstaller cannot cross-compile: build Windows on Windows and Linux on Linux.
+
 ## Run the tests
 
 Run from inside `backend/`:
@@ -58,6 +83,32 @@ cluster.
 and returned a zip with `manifest.json` and `logs/<namespace>/<pod>/<container>.log`.
 That behavior is preserved. `include_previous=true` also fetches the previous
 instance log for containers whose restart count is greater than zero.
+
+## Core and crash dump collection
+
+The `core-dumps` service collects from three places. Its optional time filter
+defaults to "any time", which collects everything.
+
+| Source | Location in the package |
+|---|---|
+| Node `/var/crash` (every file, recursively) | `core-dumps/var-crash/...` |
+| Node `/var/log/files` (`core.*` and coredump PVC folders) | `core-dumps/var-log-files/...` |
+| `/var/corefiles` in each running application container | `core-dumps/containers/<namespace>/<pod>/<container>/...` |
+
+`core-dumps/core_dumps.json` records each file's origin and checksum, and what
+happened with each container. These are not collected:
+
+- Containers that aren't running (`not_running`), since they can't be exec'd
+  into.
+- Containers without a shell (`no_shell`), such as distroless images. The
+  container also needs `find`, `stat`, `sha256sum` and `cat`.
+- Symlinks, which are listed in the summary and never followed.
+
+The node files need no extra permissions beyond the collector Job. Container
+files need `pods/exec` in every namespace:
+`kubectl apply -f kubernetes/core-dump-rbac.yaml` (read the note in that file
+first). The collector Job creates an empty `/var/crash` on a node that doesn't
+have one. Set `CORE_DUMP_CRASH_DIR` if the crash directory is elsewhere.
 
 ## Directory Structure
 
@@ -85,20 +136,34 @@ starts, so a bad range fails fast instead of after the other services run.
 testing; it also supports JSON. Both paths forward to the appropriate one of the
 eight endpoints in the [Axone API guide](docs/log-export-api-guide.md).
 
-Set `AXONE_LOG_EXPORT_URL` to the Axone service's base URL (scheme, host, and
-port only; no path prefix). The default is `http://axone-log-export-tcp:9200`.
-For a backend in a different namespace, for example:
+No port-forward is needed. The backend picks its route automatically:
 
-```powershell
-$env:AXONE_LOG_EXPORT_URL = "http://axone-log-export-tcp.<namespace>.svc.cluster.local:9200"
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+| Backend runs | Route to Axone |
+|---|---|
+| Outside the cluster (laptop) | Kubernetes API service proxy on port 6443, using the kubeconfig |
+| As a pod in the cluster | `http://axone-log-export-tcp.pm.svc.cluster.local:9200` |
+| Anywhere, with `AXONE_LOG_EXPORT_URL` set | That base URL (scheme, host and port only) |
+
+Outside the cluster, Axone logs come from whichever device the active kubeconfig
+points to, like the other Kubernetes-based tools. The IP typed in the Connect
+step is only probed for reachability; it does not select the device. Leave
+`AXONE_LOG_EXPORT_URL` unset unless you need to override the route.
+
+The kubeconfig user needs `get` on `services/proxy` in the `pm` namespace. The
+default k3s admin kubeconfig already has it; a restricted one needs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: axone-log-proxy
+  namespace: pm
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["axone-log-export-tcp:9200"]
+    verbs: ["get"]
 ```
-
-Run the backend as a pod inside the cluster so it can reach this internal
-service. Kubernetes API credentials alone do not provide access to service DNS
-or the cluster network. The browser calls the backend, so it does not need
-direct access to the Axone service. Vite forwards `/api` requests to port 8000
-in development; a production web server must also route `/api` to the backend.
 
 Example standalone request:
 
@@ -125,5 +190,4 @@ Any feature that connects to the Kubernetes cluster requires Kubernetes API
 authentication. For local access, SSH into the MiniEdge in Morgridge Hall and
 copy `/etc/rancher/k3s/k3s.yaml` to your local machine's `~/.kube/config` file.
 **Do not push this file to the GitHub repository because it contains unencrypted
-credentials.** The Axone export proxy uses the internal HTTP service described
-above.
+credentials.** Axone log export uses the same kubeconfig.

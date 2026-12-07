@@ -1,16 +1,83 @@
-// Renders the AnalysisReport returned by POST /api/analysis/zip.
-// Log lines come from the cluster, so they're only ever rendered as React text
-// (which escapes them), never with dangerouslySetInnerHTML.
+import { useState } from 'react';
+import { ChevronRightIcon } from 'lucide-react';
 
-const label = (c) => `${c.namespace}/${c.pod}/${c.container}`;
+import AxoneReport from './AxoneReport';
+import KubernetesReport from './KubernetesReport';
+import NetshootReport from './NetshootReport';
+import { NO_SUPPORTED_LOGS_MESSAGE } from './analyzeZip';
 
-const AnalysisReport = ({ report }) => {
-  const crashed = new Set(report.crashed_containers);
-  const maxPatternCount = Math.max(1, ...report.top_errors.map((p) => p.count));
-  const maxContainerLines = Math.max(
-    1,
-    ...report.containers.map((c) => c.error_lines + c.warning_lines),
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+// The numbers shown on a tool's row while it is collapsed. tone: 'error' | 'warning' | undefined
+const axoneSummary = (r) => {
+  const errors = r.services.reduce((sum, s) => sum + s.error, 0);
+  const warnings = r.services.reduce((sum, s) => sum + s.warn, 0);
+  return [
+    { text: plural(r.total_rows, 'log row') },
+    { text: plural(errors, 'error'), tone: errors ? 'error' : undefined },
+    { text: plural(warnings, 'warning'), tone: warnings ? 'warning' : undefined },
+    { text: `${plural(r.findings.length, 'problem')} found`, tone: r.findings.length ? 'error' : undefined },
+  ];
+};
+
+const kubernetesSummary = (r) => [
+  { text: plural(r.files_analyzed, 'log file') },
+  { text: plural(r.error_lines, 'error line'), tone: r.error_lines ? 'error' : undefined },
+  { text: plural(r.warning_lines, 'warning line'), tone: r.warning_lines ? 'warning' : undefined },
+  {
+    text: `${plural(r.crashed_containers.length, 'crashed container')}`,
+    tone: r.crashed_containers.length ? 'error' : undefined,
+  },
+];
+
+// Renders the AnalysisReport returned by POST /api/analysis/zip or /folder.
+// The backend analyzes every tool it finds in the package; each one is a row the
+// engineer opens for the full report. Add a tool by giving it an entry in TOOLS
+// (id = report field).
+const TOOLS = [
+  { id: 'axone', label: 'Axone', Component: AxoneReport, summarize: axoneSummary },
+  {
+    id: 'kubernetes',
+    label: 'Kubernetes containers',
+    Component: KubernetesReport,
+    summarize: kubernetesSummary,
+  },
+];
+
+// Package folders with no analyzer yet, named so the engineer knows they weren't read
+const PENDING_LABELS = {
+  cms: 'CMS',
+  'core-dumps': 'Core dumps',
+  firewall: 'Firewall',
+  prometheus: 'Prometheus',
+  umf_rti: 'UMF/RTI',
+};
+
+const AnalysisReport = ({ report, toolFilter }) => {
+  const detected = TOOLS.filter(
+    (t) =>
+      report.tools_detected.includes(t.id) &&
+      report[t.id] &&
+      (!toolFilter || toolFilter.includes(t.id)),
   );
+  const showNetshoot = Boolean(
+    report.tools_detected.includes('netshoot')
+      && report.netshoot
+      && (!toolFilter || toolFilter.includes('netshoot')),
+  );
+  const hasDetectedTools = detected.length > 0 || showNetshoot;
+  // With a single tool there is nothing to choose between, so it starts open.
+  const [open, setOpen] = useState(
+    () => new Set(detected.length === 1 ? [detected[0].id] : []),
+  );
+
+  const pending = [
+    ...new Set(
+      report.skipped_files
+        .map((file) => file.split('/')[0])
+        .filter((folder) => PENDING_LABELS[folder]),
+    ),
+  ];
   const problems = [
     ...report.collection_errors.map((e) => ({
       key: `c-${e.namespace}/${e.pod}/${e.container}`,
@@ -20,98 +87,94 @@ const AnalysisReport = ({ report }) => {
     ...report.skipped_files.map((f) => ({ key: `s-${f}`, where: '', text: `Skipped: ${f}` })),
   ];
 
+  const toggle = (id) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allOpen = detected.length > 0 && detected.every((t) => open.has(t.id));
+
   return (
     <div className="page-stack">
-      <section className="stat-grid" aria-label="Analysis totals">
-        <div className="card stat-card">
-          <span className="stat-value">{report.files_analyzed}</span>
-          <span className="stat-label">log files · {report.total_lines} lines</span>
+      <section className="card" aria-labelledby="tools-title">
+        <div className="tool-rows-head">
+          <div>
+            <h3 id="tools-title" className="card-title">Tools in this package</h3>
+            <p className="card-subtitle">
+              {hasDetectedTools
+                ? 'Every tool below was analyzed. Click a tool to show or hide its full report.'
+                : 'No supported log analyzers were found in this package.'}
+              {report.collected_at && ` Collected ${new Date(report.collected_at).toLocaleString()}.`}
+            </p>
+          </div>
+          {detected.length > 1 && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setOpen(new Set(allOpen ? [] : detected.map((t) => t.id)))}
+            >
+              {allOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+          )}
         </div>
-        <div className="card stat-card">
-          <span className="stat-value analysis-error-text">{report.error_lines}</span>
-          <span className="stat-label">error lines</span>
-        </div>
-        <div className="card stat-card">
-          <span className="stat-value analysis-warning-text">{report.warning_lines}</span>
-          <span className="stat-label">warning lines</span>
-        </div>
-        <div className="card stat-card">
-          <span className="stat-value analysis-error-text">{report.crashed_containers.length}</span>
-          <span className="stat-label">crashed containers</span>
-        </div>
-      </section>
 
-      <section className="card" aria-labelledby="top-errors-title">
-        <h3 id="top-errors-title" className="card-title">Most frequent errors</h3>
-        <p className="card-subtitle">
-          Lines that differ only by time, IDs, IPs or numbers are counted together.
-        </p>
-        {report.top_errors.length === 0 ? (
-          <p className="check-detail">No errors found.</p>
-        ) : (
-          <div className="analysis-table-wrap">
-            <table className="analysis-table">
-              <thead>
-                <tr><th>Count</th><th aria-hidden="true" /><th>Example</th><th>Where</th><th>Suggested action</th></tr>
-              </thead>
-              <tbody>
-                {report.top_errors.map((p) => (
-                  <tr key={p.pattern}>
-                    <td className="analysis-num">{p.count}</td>
-                    <td className="analysis-bar-cell">
-                      <div className="analysis-bar" style={{ width: `${(p.count / maxPatternCount) * 100}%` }} />
-                    </td>
-                    <td><code className="mono">{p.example}</code></td>
-                    <td>{p.containers.map((c) => <div key={c}>{c}</div>)}</td>
-                    <td className="analysis-action">
-                      {p.recommendation ? (
-                        <>
-                          <strong>{p.recommendation.title}</strong>
-                          <span>{p.recommendation.action}</span>
-                        </>
-                      ) : (
-                        <span className="check-detail">No known fix — send to engineering.</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <ul className="tool-rows">
+          {detected.map(({ id, label, Component, summarize }) => {
+            const isOpen = open.has(id);
+            const panelId = `tool-report-${id}`;
+            return (
+              <li key={id} className={`tool-row ${isOpen ? 'open' : ''}`}>
+                <h4 className="tool-row-heading">
+                  <button
+                    type="button"
+                    className="tool-row-header"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    onClick={() => toggle(id)}
+                  >
+                    <ChevronRightIcon className="tool-row-chevron" aria-hidden="true" />
+                    <span className="tool-row-title">{label}</span>
+                    <span className="tool-row-summary">
+                      {summarize(report[id]).map((item) => (
+                        <span key={item.text} className={item.tone ? `tool-row-stat ${item.tone}` : 'tool-row-stat'}>
+                          {item.text}
+                        </span>
+                      ))}
+                    </span>
+                  </button>
+                </h4>
+                {isOpen && (
+                  <div id={panelId} className="tool-row-body" role="region" aria-label={`${label} report`}>
+                    <Component report={report[id]} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+          {pending.map((folder) => (
+            <li key={folder} className="tool-row pending">
+              <div className="tool-row-header" title="Collected, but there is no analyzer for it yet">
+                <span className="tool-row-chevron" aria-hidden="true" />
+                <span className="tool-row-title">{PENDING_LABELS[folder]}</span>
+                <span className="tool-row-summary">
+                  <span className="tool-row-stat">Collected · not analyzed yet</span>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {!hasDetectedTools && (
+          <div className="alert alert-error log-analysis-empty-error" role="alert">
+            <strong>Analysis failed</strong>
+            <span>{NO_SUPPORTED_LOGS_MESSAGE}</span>
           </div>
         )}
       </section>
 
-      <section className="card" aria-labelledby="containers-title">
-        <h3 id="containers-title" className="card-title">Containers</h3>
-        <p className="card-subtitle">Most errors first.</p>
-        <div className="analysis-table-wrap">
-          <table className="analysis-table">
-            <thead>
-              <tr><th>Container</th><th>Errors</th><th>Warnings</th><th aria-hidden="true" /><th>First error</th></tr>
-            </thead>
-            <tbody>
-              {report.containers.map((c) => (
-                <tr key={`${label(c)}-${c.is_previous}`}>
-                  <td>
-                    {label(c)}{' '}
-                    {c.is_previous && <span className="badge badge-error">before crash</span>}
-                    {!c.is_previous && crashed.has(label(c)) && (
-                      <span className="badge badge-warning">restarted</span>
-                    )}
-                  </td>
-                  <td className="analysis-num">{c.error_lines}</td>
-                  <td className="analysis-num">{c.warning_lines}</td>
-                  <td className="analysis-bar-cell">
-                    <div className="analysis-bar" style={{ width: `${(c.error_lines / maxContainerLines) * 100}%` }} />
-                    <div className="analysis-bar analysis-bar-warning" style={{ width: `${(c.warning_lines / maxContainerLines) * 100}%` }} />
-                  </td>
-                  <td>{c.first_error ? <code className="mono">{c.first_error}</code> : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      {showNetshoot && <NetshootReport report={report.netshoot} />}
 
       {problems.length > 0 && (
         <section className="card" aria-labelledby="problems-title">

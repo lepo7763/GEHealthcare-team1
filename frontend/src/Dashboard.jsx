@@ -1,28 +1,14 @@
 import { useState } from 'react';
 import './Dashboard.css';
 
-import Overview from './pages/Overview';
 import Diagnostics from './pages/Diagnostics';
-import DiagnosticPackages from './pages/DiagnosticPackages';
 import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
 import AuditLog from './pages/AuditLog';
+import ResourceUsage from './pages/ResourceUsage';
 import Settings from './pages/Settings';
-import Help from './pages/Help';
 
 const NAV_ITEMS = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="7" height="7"></rect>
-        <rect x="14" y="3" width="7" height="7"></rect>
-        <rect x="14" y="14" width="7" height="7"></rect>
-        <rect x="3" y="14" width="7" height="7"></rect>
-      </svg>
-    ),
-  },
   {
     id: 'diagnostics',
     label: 'Diagnostics',
@@ -31,18 +17,6 @@ const NAV_ITEMS = [
         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
         <polyline points="2 17 12 22 22 17"></polyline>
         <polyline points="2 12 12 17 22 12"></polyline>
-      </svg>
-    ),
-  },
-  {
-    id: 'diagnostic_packages',
-    label: 'Diagnostic Packages',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line>
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-        <line x1="12" y1="22.08" x2="12" y2="12"></line>
       </svg>
     ),
   },
@@ -67,6 +41,24 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: 'resource_usage',
+    label: 'Resource Usage',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+        <rect x="9" y="9" width="6" height="6"></rect>
+        <line x1="9" y1="1" x2="9" y2="4"></line>
+        <line x1="15" y1="1" x2="15" y2="4"></line>
+        <line x1="9" y1="20" x2="9" y2="23"></line>
+        <line x1="15" y1="20" x2="15" y2="23"></line>
+        <line x1="20" y1="9" x2="23" y2="9"></line>
+        <line x1="20" y1="14" x2="23" y2="14"></line>
+        <line x1="1" y1="9" x2="4" y2="9"></line>
+        <line x1="1" y1="14" x2="4" y2="14"></line>
+      </svg>
+    ),
+  },
+  {
     id: 'audit_log',
     label: 'Audit Log',
     icon: (
@@ -82,17 +74,6 @@ const NAV_ITEMS = [
 ];
 
 const CORNER_ITEMS = [
-  {
-    id: 'help',
-    label: 'Help',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10"></circle>
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-      </svg>
-    ),
-  },
   {
     id: 'settings',
     label: 'Settings',
@@ -111,29 +92,36 @@ const ALL_PAGES = [
 ];
 
 const Dashboard = ({ user, onSignOut }) => {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('diagnostics');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
+  const [logAnalysisContext, setLogAnalysisContext] = useState(null);
+
+  const navigate = (tab, context = null) => {
+    setActiveTab(tab);
+    setLogAnalysisContext(tab === 'log_analysis' ? context : null);
+  };
 
   const renderActivePage = () => {
     switch (activeTab) {
-      case 'overview':
-        return <Overview onNavigate={setActiveTab} />;
       case 'diagnostics':
-        return <Diagnostics onNavigate={setActiveTab} />;
-      case 'diagnostic_packages':
-        return <DiagnosticPackages />;
+        return <Diagnostics onNavigate={navigate} />;
       case 'log_analysis':
-        return <LogAnalysis />;
+        return (
+          <LogAnalysis
+            key={logAnalysisContext?.packageId || 'manual'}
+            collectionContext={logAnalysisContext}
+          />
+        );
       case 'privacy_scan':
         return <PrivacyScan />;
+      case 'resource_usage':
+        return <ResourceUsage />;
       case 'audit_log':
         return <AuditLog />;
       case 'settings':
         return <Settings />;
-      case 'help':
-        return <Help />;
       default:
-        return <Overview />;
+        return <Diagnostics onNavigate={navigate} />;
     }
   };
 
@@ -179,7 +167,7 @@ const Dashboard = ({ user, onSignOut }) => {
               <button
                 key={item.id}
                 className={`eds-nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigate(item.id)}
                 title={isDrawerCollapsed ? item.label : undefined}
                 aria-current={isActive ? 'page' : undefined}
               >
@@ -231,7 +219,7 @@ const Dashboard = ({ user, onSignOut }) => {
                   <button
                     key={item.id}
                     className={`eds-corner-icon-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => navigate(item.id)}
                     title={item.label}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}

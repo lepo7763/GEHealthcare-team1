@@ -27,8 +27,11 @@ export function buildAxoneLogParams({ scope, deviceuuid, eventCategory, startTim
   if (scope === 'device' && duration > 7 * 24 * 60 * 60 * 1000) {
     throw new Error('For one device, choose a time range of 7 days or less.');
   }
-  if (scope === 'all' && (duration > 60 * 60 * 1000 || start.timestamp.slice(11, 13) !== end.timestamp.slice(11, 13))) {
-    throw new Error('For all devices, choose a range of 1 hour or less with the same start and end hour.');
+  if (scope === 'all' && duration >= 60 * 60 * 1000) {
+    throw new Error('For all devices, the time range must be less than 1 hour.');
+  }
+  if (scope === 'all' && start.timestamp.slice(11, 13) !== end.timestamp.slice(11, 13)) {
+    throw new Error('For all devices, the start and end times must be in the same clock hour.');
   }
 
   const params = new URLSearchParams({

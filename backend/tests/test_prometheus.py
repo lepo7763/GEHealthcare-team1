@@ -18,7 +18,7 @@ from app.core_dumps.collector import build_collector_job
 from app.log_collection.progress import PROMETHEUS_SERVICE_ID, ServiceProgress, tracker
 from app.log_collection.schemas import LogCollectionManifest
 from app.main import app
-from app.prometheus.collector import PrometheusCollectionError
+from app.prometheus.collector import PrometheusCollectionError, PrometheusSession
 from app.prometheus.config import PrometheusConfig
 from app.prometheus.parsing import LISTING_SCRIPT, coverage, parse_listing, select
 from app.prometheus.schemas import PrometheusParams
@@ -153,6 +153,21 @@ def test_job_reuses_locked_down_collector():
     assert pod.volumes[0].host_path.path == "/data/prom"
     assert pod.containers[0].volume_mounts[0].read_only is True
     assert pod.automount_service_account_token is False
+
+
+def test_prometheus_session_hashes_a_relative_file_path(monkeypatch):
+    config = PrometheusConfig(host_dir="/data/prom")
+    session = PrometheusSession(MagicMock(), MagicMock(), config)
+    path = f"{DATA}/{ULID_A}/meta.json"
+    digest = "a" * 64
+    exec_text = MagicMock(return_value=f"{digest}  ./{path}")
+    monkeypatch.setattr(session, "exec_text", exec_text)
+
+    assert session.remote_sha256(path) == digest
+    exec_text.assert_called_once_with(
+        session._in_core_dir('sha256sum "./$2"', path),
+        timeout_seconds=config.transfer_timeout_seconds,
+    )
 
 
 # --- packaging -------------------------------------------------------------------

@@ -1,28 +1,31 @@
 # Local development and live Axone testing
 
-This guide runs the frontend and backend on a Windows laptop while forwarding
-the Axone log service from the GE HealthCare Kubernetes cluster to local port
-9200.
+This guide runs the frontend and backend on a Windows laptop. The backend reaches
+Axone through the Kubernetes API of the device in your kubeconfig, so no
+`kubectl port-forward` is needed.
 
 ## What runs where
 
-Keep these three PowerShell terminals open during a test session:
+Keep these two PowerShell terminals open during a test session:
 
-| Terminal | Runs on | Purpose |
-|---|---|---|
-| 1 | Windows | `kubectl port-forward` from local port 9200 to Axone |
-| 2 | Windows | FastAPI backend on port 8000 |
-| 3 | Windows | Vite frontend, normally on port 5173 |
+| Terminal | Purpose |
+|---|---|
+| 1 | FastAPI backend on port 8000 |
+| 2 | Vite frontend, normally on port 5173 |
 
-The working request path is:
+The request path is:
 
 ```text
-Browser -> Vite /api proxy -> FastAPI :8000 -> localhost:9200
-        -> Kubernetes port-forward -> Axone service :9200
+Browser -> Vite /api proxy -> FastAPI :8000 -> Kubernetes API :6443 (kubeconfig)
+        -> service proxy -> Axone service pm/axone-log-export-tcp:9200
 ```
 
-SSH local forwarding is not used because the edge host currently rejects it
-with `administratively prohibited`.
+### Desktop app instead of two terminals
+
+`cd desktop && npm run dev` starts both the backend and Vite for you and opens the
+Electron window. Set `$env:KUBECONFIG` in the same PowerShell window first; the
+launched backend inherits it. The packaged app, launched from the Start menu,
+instead falls back to the default `%USERPROFILE%\.kube\config`.
 
 ## Prerequisites
 
@@ -32,11 +35,11 @@ with `administratively prohibited`.
 - Python 3.13 or newer, Node.js/npm, and Git installed on Windows.
 - The repository at
   `C:~\GEHealthcare-team1`.
-- Permission to read the k3s kubeconfig and port-forward the Axone service.
+- Permission to read the k3s kubeconfig and `get` on `services/proxy` in `pm`.
 
 ## One-time Windows setup
 
-### 1. Install kubectl
+### 1. Install kubectl (optional, for troubleshooting)
 
 ```powershell
 winget install -e --id Kubernetes.kubectl
@@ -126,47 +129,23 @@ npm ci
 
 ## Start a test session
 
-### Terminal 1: Kubernetes port-forward
-
-Open PowerShell and select the kubeconfig:
-
-```powershell
-$env:KUBECONFIG = "$HOME\.kube\gehc-k3s.yaml"
-kubectl get nodes
-kubectl -n pm port-forward service/axone-log-export-tcp 9200:9200
-```
-
-Leave this terminal running. Expected output:
-
-```text
-Forwarding from 127.0.0.1:9200 -> 9200
-```
-
-If port 9200 is already occupied, identify its owner instead of stopping an
-unknown process:
-
-```powershell
-$listener = Get-NetTCPConnection -LocalPort 9200 -State Listen
-$listener | Select-Object LocalAddress, LocalPort, OwningProcess
-Get-Process -Id $listener.OwningProcess
-```
-
-Close an obsolete SSH or forwarding terminal with `Ctrl+C`, then retry the
-port-forward.
-
-### Terminal 2: backend
+### Terminal 1: backend
 
 ```powershell
 cd C:~\GEHealthcare-team1\backend
 .\.venv\Scripts\Activate.ps1
-$env:AXONE_LOG_EXPORT_URL = "http://127.0.0.1:9200"
+$env:KUBECONFIG = "$HOME\.kube\gehc-k3s.yaml"
+Remove-Item Env:AXONE_LOG_EXPORT_URL -ErrorAction SilentlyContinue
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Set `AXONE_LOG_EXPORT_URL` in the same terminal before starting Uvicorn. Leave
-the backend running.
+Set `KUBECONFIG` before starting Uvicorn. To use a different device, stop the
+backend, point `KUBECONFIG` at that device's kubeconfig, and start it again.
+Each device has its own certificates, so changing only the IP in another
+device's kubeconfig will not work. An old `AXONE_LOG_EXPORT_URL` overrides the
+kubeconfig route, which is why it is cleared above.
 
-### Terminal 3: frontend
+### Terminal 2: frontend
 
 ```powershell
 cd C:~\GEHealthcare-team1\frontend
@@ -189,10 +168,11 @@ Invoke-RestMethod http://localhost:5173/api/health
 Both should return `status: ok`. This proves the local applications work but
 does not by itself prove Axone connectivity.
 
-Check Axone directly through the Kubernetes forward:
+Check Axone through the Kubernetes API, without the backend (requires kubectl
+and `$env:KUBECONFIG` set in this terminal):
 
 ```powershell
-curl.exe -sS -o NUL -w "Axone HTTP %{http_code}; bytes=%{size_download}`n" "http://127.0.0.1:9200/getLogsByDate?startTimestamp=2026-10-25T13%3A00%3A00.000&endTimestamp=2026-10-25T13%3A01%3A00.000"
+kubectl get --raw "/api/v1/namespaces/pm/services/axone-log-export-tcp:9200/proxy/getLogsByDate?startTimestamp=2026-10-25T13%3A00%3A00.000&endTimestamp=2026-10-25T13%3A01%3A00.000"
 ```
 
 Check the same type of export through the backend:
@@ -201,7 +181,7 @@ Check the same type of export through the backend:
 curl.exe -sS -o NUL -w "Backend HTTP %{http_code}; bytes=%{size_download}`n" "http://127.0.0.1:8000/api/logs/export?scope=all&format=json&startTimestamp=2026-10-25T13%3A00%3A00.000&endTimestamp=2026-10-25T13%3A01%3A00.000"
 ```
 
-Both should report HTTP 200 before testing through the browser.
+The first should print JSON and the second HTTP 200 before testing in the browser.
 
 ## Test the Axone Logs page
 
@@ -227,21 +207,17 @@ Press `Ctrl+C` in each of these terminals:
 
 1. Frontend
 2. Backend
-3. Kubernetes port-forward
 
 The kubeconfig remains on disk for later sessions. The `$env:KUBECONFIG`
 assignment applies only to the PowerShell process where it was set, so set it
-again when opening a new port-forward terminal.
+again when opening a new backend terminal.
 
 ## Troubleshooting
 
-- `Unable to listen on port 9200`: an old tunnel or process still owns the port.
-- `HTTP 000`: no HTTP response was received; check the port-forward terminal.
-- Backend `503`: the backend could not complete its connection to Axone.
+- Backend `503`: the message says which step failed: the Kubernetes API was
+  unreachable, the credentials or permissions were rejected, or the Axone
+  service is not available on this device.
 - Backend `502`: Axone returned a server-side failure.
 - Backend `504`: the Axone request exceeded the backend's 60-second timeout.
 - `x509` error from `kubectl`: stop and obtain a kubeconfig/certificate valid for
   the edge Ethernet address; do not disable TLS verification.
-- No new `Handling connection for 9200` line: the request did not reach the
-  Kubernetes port-forward.
-

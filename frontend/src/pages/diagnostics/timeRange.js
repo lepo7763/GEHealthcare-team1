@@ -13,12 +13,35 @@ export const EMPTY_CUSTOM_RANGE = {
   endNow: false,
 };
 
-const pad = (n) => String(n).padStart(2, '0');
-
-// 'YYYY-MM-DD' for a moment, in the browser's local time.
-export const dateKey = (now = Date.now()) => {
+// A moment as 'YYYY-MM-DDTHH:MM:SS.mmm', in the browser's local time or in UTC.
+export const wallClock = (now = Date.now(), utc = false) => {
   const d = new Date(now);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const shifted = utc ? d : new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 23);
+};
+
+// 'YYYY-MM-DD' for a moment, in the browser's local time or in UTC.
+export const dateKey = (now = Date.now(), utc = false) => wallClock(now, utc).slice(0, 10);
+
+// A custom range as zone-less timestamp strings, for services that send the
+// picked clock time as is. A side without a date is ''.
+export const rangeTimestamps = (range, { utc = false, now = Date.now() } = {}) => {
+  const endNow = Boolean(range.endNow) && range.end === dateKey(now, utc);
+  const end = range.end ? `${range.end}T${range.endTime}` : '';
+  return {
+    start: range.start ? `${range.start}T${range.startTime}` : '',
+    end: endNow ? wallClock(now, utc) : end,
+  };
+};
+
+export const FUTURE_TIME_ERROR =
+  'You cannot use a future time to collect logs. Choose a time that has already passed.';
+
+// One-line "start – end" text for a range picked with the calendar.
+export const formatRange = (range, { utc = false, now = Date.now() } = {}) => {
+  if (!range.start || !range.end) return 'Time range not set';
+  const endText = range.endNow && range.end === dateKey(now, utc) ? 'now' : range.endTime;
+  return `${range.start} ${range.startTime} – ${range.end} ${endText}`;
 };
 
 // 'YYYY-MM-DD' + 'HH:MM' in the browser's local time -> Date (null if incomplete/invalid).
@@ -42,7 +65,7 @@ export const customRangeError = (range, now = Date.now()) => {
   const r = resolveRange(range, now);
   if (!r) return '';
   if (r.start > now || r.end > now) {
-    return 'You cannot use a future time to collect logs. Choose a time that has already passed.';
+    return FUTURE_TIME_ERROR;
   }
   if (r.start > r.end) return 'The start must be before the end.';
   return '';
