@@ -10,7 +10,7 @@ import {
   validateSettings,
 } from '../lib/settings';
 import useSettings from '../lib/useSettings';
-import { FALLBACK_UMF_DOMAINS, UMF_MIN_DURATION, UMF_MAX_DURATION } from './diagnostics/constants';
+import { UMF_MIN_DURATION, UMF_MAX_DURATION } from './diagnostics/constants';
 import {
   NETSHOOT_SCOPES,
   NETSHOOT_MIN_DURATION,
@@ -165,16 +165,6 @@ const Settings = () => {
 
         <h4 className="check-title">UMF RTI</h4>
         <div className="form-row">
-          <SelectField
-            label="Domain"
-            error={errors.umfDomain}
-            value={draft.umfDomain}
-            onChange={(value) => update('umfDomain')(Number(value))}
-            options={FALLBACK_UMF_DOMAINS.map((option) => ({
-              value: option.domain,
-              label: `${option.domain} · ${option.label}`,
-            }))}
-          />
           <DurationField
             label="Capture duration (seconds)"
             min={UMF_MIN_DURATION}

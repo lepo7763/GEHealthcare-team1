@@ -1,6 +1,7 @@
 import json
 import re
 import io
+import sqlite3
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -26,6 +27,11 @@ from app.log_collection.schemas import (
 from app.log_collection.service import ClusterUnreachableError
 from app.log_export.schemas import AxoneLogParams
 from app.log_export.service import ExportError, validate_axone_params
+from app.umf_rti.analysis import (
+    NoUmfRtiDataError,
+    read_discovery_xml as read_umf_rti_discovery_xml,
+    summarize_package as summarize_umf_rti_package,
+)
 from app.umf_rti.schemas import UmfRtiParams
 from app.umf_rti.service import UmfRtiPrerequisiteError
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -342,6 +348,55 @@ def get_netshoot_summary(package_id: str) -> dict:
         ) from exc
 
     return {"captures": captures}
+
+
+def _get_package_or_404(package_id: str):
+    package = packages.get(package_id)
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That package is no longer available. Run the collection again.",
+        )
+    return package
+
+
+@router.get("/packages/{package_id}/umf-rti-summary")
+def get_umf_rti_summary(package_id: str) -> dict:
+    """Capture overview and discovery topics for the UMF RTI files in a package."""
+    package = _get_package_or_404(package_id)
+    try:
+        return summarize_umf_rti_package(package.path)
+    except NoUmfRtiDataError as exc:
+        raise HTTPException(
+            status_code=404, detail="This package has no UMF RTI data."
+        ) from exc
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError, sqlite3.Error) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to read UMF RTI results from this package.",
+        ) from exc
+
+
+@router.get("/packages/{package_id}/umf-rti/discovery.xml")
+def download_umf_rti_discovery(package_id: str) -> Response:
+    """The Admin Console style discovery XML from a package."""
+    package = _get_package_or_404(package_id)
+    try:
+        xml_text = read_umf_rti_discovery_xml(package.path)
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to read the discovery XML from this package.",
+        ) from exc
+    if xml_text is None:
+        raise HTTPException(
+            status_code=404, detail="This package has no UMF RTI discovery XML."
+        )
+    return Response(
+        content=xml_text,
+        media_type="application/xml",
+        headers={"Content-Disposition": 'attachment; filename="discovery.xml"'},
+    )
 
 
 @router.get("/demo.zip")

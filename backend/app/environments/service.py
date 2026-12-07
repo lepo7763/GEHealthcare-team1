@@ -137,10 +137,20 @@ def check_authentication(timeout: float = AUTH_TIMEOUT_SECONDS) -> Authenticatio
             message=f"Could not load ~/.kube/config: {e}",
         )
 
+    context, user = _describe_current_context()
+    return authenticate_with(configuration, timeout, context, user)
+
+
+def authenticate_with(
+    configuration: client.Configuration,
+    timeout: float = AUTH_TIMEOUT_SECONDS,
+    context: Optional[str] = None,
+    user: Optional[str] = None,
+) -> AuthenticationResult:
+    """Runs the SelfSubjectAccessReview probe with an already-built config."""
     # Without this, urllib3's default retry policy re-attempts a failed
     # connection several times, turning a 2.5s timeout into ~10s of waiting.
     configuration.retries = 0
-    context, user = _describe_current_context()
     server = configuration.host
 
     try:
@@ -200,7 +210,7 @@ def check_authentication(timeout: float = AUTH_TIMEOUT_SECONDS) -> Authenticatio
     reason = status.reason if status else None
 
     if allowed:
-        message = "Credentials in ~/.kube/config authenticated successfully."
+        message = "Credentials authenticated successfully."
     else:
         message = (
             "Credentials authenticated, but the permission probe was denied — "
