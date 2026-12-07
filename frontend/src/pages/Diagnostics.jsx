@@ -38,7 +38,7 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const Diagnostics = ({ user }) => {
+const Diagnostics = ({ onNavigate, user }) => {
   // Saved defaults from the Settings page, read when this page opens.
   const [defaults] = useState(getSettings);
   const [host, setHost] = useState(defaults.host);
@@ -83,6 +83,7 @@ const Diagnostics = ({ user }) => {
   const abortRef = useRef(null);
 
   const isChecking = phase === 'checking';
+  const netshootSelected = selected.includes('netshoot');
   const info = STEP_INFO[step] || STEP_INFO[1];
 
   const stopPolling = () => {
@@ -460,9 +461,13 @@ const Diagnostics = ({ user }) => {
             collect={collect}
             collectError={collectError}
             download={download}
+            selectedServices={selected}
+            serviceProgress={collect?.services || []}
             onBack={handleBackFromCollect}
+            onNavigate={onNavigate}
           />
         )}
+
       </div>
     </div>
   );

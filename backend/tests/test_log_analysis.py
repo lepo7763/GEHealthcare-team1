@@ -2,6 +2,7 @@ import io
 import json
 import zipfile
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 from kubernetes import client
@@ -122,6 +123,71 @@ def test_pattern_example_is_a_line_that_matched_that_pattern():
     assert examples == {"ERROR first problem", "FATAL second problem"}
 
 
+def make_netshoot_capture_archive():
+    capture_manifest = {
+        "captures": [
+            {
+                "target": {"name": "api", "namespace": "iomt-dev-1"},
+                "pcap_file": "capture.pcap",
+                "pcap_status": "empty",
+                "packet_count": 0,
+            }
+        ]
+    }
+    capture_archive = io.BytesIO()
+    with zipfile.ZipFile(capture_archive, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(capture_manifest))
+        archive.writestr("capture.pcap", b"empty capture")
+    return capture_archive.getvalue()
+
+
+def test_netshoot_capture_archive_is_analyzed_from_diagnostic_zip():
+    diagnostic_archive = io.BytesIO()
+    with zipfile.ZipFile(diagnostic_archive, "w") as archive:
+        archive.writestr(
+            "netshoot/node-a/job-artifacts.zip",
+            make_netshoot_capture_archive(),
+        )
+
+    response = upload(diagnostic_archive.getvalue())
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["tools_detected"] == ["netshoot"]
+    assert report["netshoot"]["captures"] == [
+        {
+            "node": "node-a",
+            "target": {"name": "api", "namespace": "iomt-dev-1"},
+            "pcap_file": "capture.pcap",
+            "pcap_status": "empty",
+            "packet_count": 0,
+        }
+    ]
+
+
+def test_netshoot_capture_archive_is_analyzed_from_unzipped_folder():
+    response = test_client.post(
+        "/api/analysis/folder",
+        files=[
+            (
+                "files",
+                (
+                    "job-artifacts.zip",
+                    make_netshoot_capture_archive(),
+                    "application/zip",
+                ),
+            )
+        ],
+        data={"paths": ["diagnostic-package/netshoot/node-a/job-artifacts.zip"]},
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["tools_detected"] == ["netshoot"]
+    assert report["netshoot"]["captures"][0]["pcap_file"] == "capture.pcap"
+    assert report["netshoot"]["captures"][0]["packet_count"] == 0
+
+
 # ---------------------------------------------------------------------------
 # 2. Endpoint: happy path
 # ---------------------------------------------------------------------------
@@ -219,7 +285,38 @@ def test_zip_without_known_logs_returns_400():
     response = upload(make_zip({"README.txt": "hello"}))
 
     assert response.status_code == 400
-    assert "No logs found" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "No logs found" in detail
+    assert "netshoot/" in detail
+    assert "Wireshark" not in detail
+
+
+def test_saved_package_can_be_analyzed_without_upload(tmp_path, monkeypatch):
+    archive_path = tmp_path / "diagnostics.zip"
+    archive_path.write_bytes(
+        make_zip({"logs/ns/pod/app.log": "ERROR disk full\n"})
+    )
+    package = SimpleNamespace(path=str(archive_path))
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: package,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 200
+    assert response.json()["kubernetes"]["error_lines"] == 1
+
+
+def test_analyzing_missing_saved_package_returns_404(monkeypatch):
+    monkeypatch.setattr(
+        "app.log_analysis.router.diagnostic_packages.get",
+        lambda package_id: None,
+    )
+
+    response = test_client.post(f"/api/analysis/packages/{'a' * 32}")
+
+    assert response.status_code == 404
 
 
 def test_unexpected_files_are_skipped_not_fatal():

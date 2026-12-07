@@ -1,5 +1,6 @@
 import os
 import sys
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -16,15 +17,40 @@ from app.core_dumps.router import router as core_dumps_router
 from app.firewall.router import router as firewall_router
 from app.resource_usage.router import router as resource_usage_router
 from app.resource_usage.sampler import get_sampler
+from app.cms.pending_cleanup import list_pending_snapshots_for_retry
+from app.cms.reconciliation_service import trigger_cms_reconciliation
+from app.core.k8s_client import get_core_v1_api, get_batch_v1_api
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Sample from startup so collection Jobs are measured even if nobody has the
-    # Resource Usage page open. RESOURCE_USAGE_AUTOSTART=0 turns this off.
+    # Start resource usage monitoring.
     if os.environ.get("RESOURCE_USAGE_AUTOSTART", "1") != "0":
         get_sampler().start()
+
+    # Resume CMS snapshot cleanup after a backend restart.
+    try:
+        pending_snapshots = list_pending_snapshots_for_retry()
+
+        if pending_snapshots:
+            logging.info(
+                "Resuming cleanup of %d pending CMS snapshots",
+                len(pending_snapshots),
+            )
+
+            trigger_cms_reconciliation(
+                get_core_v1_api(),
+                get_batch_v1_api(),
+            )
+
+    except Exception:
+        # CMS cleanup must not prevent the backend from starting.
+        logging.exception(
+            "Unable to resume pending CMS snapshot cleanup"
+        )
+
     yield
+
     get_sampler().stop()
 
 

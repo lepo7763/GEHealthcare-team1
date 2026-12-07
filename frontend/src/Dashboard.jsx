@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import './Dashboard.css';
 
-import Overview from './pages/Overview';
 import Diagnostics from './pages/Diagnostics';
-import DiagnosticPackages from './pages/DiagnosticPackages';
 import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
 import AuditLog from './pages/AuditLog';
@@ -12,18 +10,6 @@ import Settings from './pages/Settings';
 
 const NAV_ITEMS = [
   {
-    id: 'overview',
-    label: 'Overview',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="7" height="7"></rect>
-        <rect x="14" y="3" width="7" height="7"></rect>
-        <rect x="14" y="14" width="7" height="7"></rect>
-        <rect x="3" y="14" width="7" height="7"></rect>
-      </svg>
-    ),
-  },
-  {
     id: 'diagnostics',
     label: 'Diagnostics',
     icon: (
@@ -31,18 +17,6 @@ const NAV_ITEMS = [
         <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
         <polyline points="2 17 12 22 22 17"></polyline>
         <polyline points="2 12 12 17 22 12"></polyline>
-      </svg>
-    ),
-  },
-  {
-    id: 'diagnostic_packages',
-    label: 'Diagnostic Packages',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line>
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-        <line x1="12" y1="22.08" x2="12" y2="12"></line>
       </svg>
     ),
   },
@@ -118,19 +92,26 @@ const ALL_PAGES = [
 ];
 
 const Dashboard = ({ user, onSignOut }) => {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('diagnostics');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
+  const [logAnalysisContext, setLogAnalysisContext] = useState(null);
+
+  const navigate = (tab, context = null) => {
+    setActiveTab(tab);
+    setLogAnalysisContext(tab === 'log_analysis' ? context : null);
+  };
 
   const renderActivePage = () => {
     switch (activeTab) {
-      case 'overview':
-        return <Overview onNavigate={setActiveTab} />;
       case 'diagnostics':
-        return <Diagnostics onNavigate={setActiveTab} user={user} />;
-      case 'diagnostic_packages':
-        return <DiagnosticPackages user={user} />;
+        return <Diagnostics onNavigate={navigate} user={user} />;
       case 'log_analysis':
-        return <LogAnalysis />;
+        return (
+          <LogAnalysis
+            key={logAnalysisContext?.packageId || 'manual'}
+            collectionContext={logAnalysisContext}
+          />
+        );
       case 'privacy_scan':
         return <PrivacyScan />;
       case 'resource_usage':
@@ -140,7 +121,7 @@ const Dashboard = ({ user, onSignOut }) => {
       case 'settings':
         return <Settings />;
       default:
-        return <Overview />;
+        return <Diagnostics onNavigate={navigate} user={user} />;
     }
   };
 
@@ -186,7 +167,7 @@ const Dashboard = ({ user, onSignOut }) => {
               <button
                 key={item.id}
                 className={`eds-nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigate(item.id)}
                 title={isDrawerCollapsed ? item.label : undefined}
                 aria-current={isActive ? 'page' : undefined}
               >
@@ -238,7 +219,7 @@ const Dashboard = ({ user, onSignOut }) => {
                   <button
                     key={item.id}
                     className={`eds-corner-icon-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => navigate(item.id)}
                     title={item.label}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}

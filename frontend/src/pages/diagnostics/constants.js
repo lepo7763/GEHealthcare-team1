@@ -50,6 +50,13 @@ export const SERVICES = [
   },
 ];
 
+export const ANALYSIS_BUTTON_SERVICE_IDS = [
+  'container-logs',
+  'axone-logs',
+  'netshoot',
+  'umf-rti',
+];
+
 export const STEP_INFO = {
   1: {
     title: 'Connect & discover',

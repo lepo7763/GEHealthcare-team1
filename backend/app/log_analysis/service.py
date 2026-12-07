@@ -25,8 +25,8 @@ from .sources import (  # noqa: F401
 )
 
 KNOWN_LAYOUT_HINT = (
-    "Expected a diagnostic package with files like axone/<name>.csv or "
-    "logs/<namespace>/<pod>/<container>.log"
+    "Expected axone/<name>.csv, logs/<namespace>/<pod>/<container>.log, or "
+    "Netshoot capture archives under netshoot/."
 )
 
 

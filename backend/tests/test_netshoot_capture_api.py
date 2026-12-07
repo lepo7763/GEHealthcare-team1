@@ -1,3 +1,8 @@
+import json
+import io
+import zipfile
+from types import SimpleNamespace
+
 import pytest
 
 from unittest.mock import Mock, patch
@@ -171,3 +176,54 @@ def test_start_netshoot_capture_reports_cleanup_failure(mock_clients):
 
     assert "job-A" in detail["job_names"]
     assert "cleanup" in detail["message"].lower()
+
+
+def test_get_package_netshoot_summary(tmp_path):
+    capture_manifest = {
+        "captures": [
+            {
+                "target": {"name": "api", "namespace": "iomt-dev-1"},
+                "pcap_file": "capture.pcap",
+                "pcap_status": "captured",
+                "packet_count": 2,
+                "tshark_summary": {
+                    "status": "available",
+                    "packet_count": 2,
+                    "total_bytes": 180,
+                    "tcp_retransmissions": 1,
+                    "tcp_resets": 0,
+                    "dns_nxdomain": 0,
+                    "protocols": [{"name": "TCP", "packets": 2}],
+                    "top_endpoints": [],
+                },
+            }
+        ]
+    }
+
+    inner_archive = io.BytesIO()
+    with zipfile.ZipFile(inner_archive, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(capture_manifest))
+
+    package_path = tmp_path / "package.zip"
+    with zipfile.ZipFile(package_path, "w") as archive:
+        archive.writestr(
+            "netshoot/node-a/job-artifacts.zip",
+            inner_archive.getvalue(),
+        )
+
+    with patch(
+        "app.log_collection.router.packages.get",
+        return_value=SimpleNamespace(path=str(package_path)),
+    ):
+        response = TestClient(app).get(
+            "/api/logs/packages/test-package/netshoot-summary"
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["captures"]) == 1
+    assert data["captures"][0]["node"] == "node-a"
+    assert data["captures"][0]["target"]["name"] == "api"
+    assert data["captures"][0]["tshark_summary"]["protocols"] == [
+        {"name": "TCP", "packets": 2}
+    ]

@@ -164,12 +164,25 @@ class AxoneReport(BaseModel):
     patients_mentioned: int = 0
 
 
+class NetshootCapture(BaseModel):
+    node: str
+    target: Dict[str, object] = {}
+    pcap_file: Optional[str] = None
+    pcap_status: str = "unknown"
+    packet_count: Optional[int] = None
+
+
+class NetshootReport(BaseModel):
+    captures: List[NetshootCapture] = []
+
+
 class AnalysisReport(BaseModel):
     collected_at: Optional[str] = None
-    # Tools found in the package, in display order, e.g. ["axone", "kubernetes"]
+    # Tools found in the package, in display order, e.g. ["axone", "kubernetes", "netshoot"]
     tools_detected: List[str] = []
     kubernetes: Optional[KubernetesReport] = None
     axone: Optional[AxoneReport] = None
+    netshoot: Optional[NetshootReport] = None
     # Things the collector could not fetch, copied from manifest.json
     collection_errors: List[dict] = []
     # Files in the package we did not analyze, with the reason

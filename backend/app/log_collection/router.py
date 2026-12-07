@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import re
 import time
@@ -381,6 +382,69 @@ def download_package(package_id: str):
     return FileResponse(
         package.path, media_type="application/zip", filename=package.filename
     )
+
+
+@router.get("/packages/{package_id}/netshoot-summary")
+def get_netshoot_summary(package_id: str) -> dict:
+    """Read TShark summaries from the Netshoot archives in a diagnostic package."""
+    package = packages.get(package_id)
+    if package is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That package is no longer available. Run the collection again.",
+        )
+
+    captures = []
+    try:
+        with zipfile.ZipFile(package.path) as diagnostic_archive:
+            archive_names = sorted(
+                name
+                for name in diagnostic_archive.namelist()
+                if name.startswith("netshoot/") and name.endswith(".zip")
+            )
+            for archive_name in archive_names:
+                parts = archive_name.split("/")
+                if len(parts) != 3:
+                    raise ValueError("Invalid Netshoot archive path")
+                with diagnostic_archive.open(archive_name) as nested_file:
+                    with zipfile.ZipFile(nested_file) as capture_archive:
+                        manifest = json.loads(
+                            capture_archive.read("manifest.json")
+                        )
+                if not isinstance(manifest, dict) or not isinstance(
+                    manifest.get("captures"), list
+                ):
+                    raise ValueError("Invalid Netshoot capture manifest")
+
+                for capture in manifest["captures"]:
+                    if not isinstance(capture, dict):
+                        raise ValueError("Invalid Netshoot capture entry")
+                    tshark_summary = capture.get("tshark_summary")
+                    if (
+                        tshark_summary is None
+                        and capture.get("pcap_status") == "captured"
+                    ):
+                        tshark_summary = {
+                            "status": "unavailable",
+                            "message": "No TShark summary is available for this capture.",
+                        }
+                    captures.append(
+                        {
+                            "node": parts[1],
+                            "target": capture.get("target", {}),
+                            "pcap_file": capture.get("pcap_file"),
+                            "pcap_status": capture.get("pcap_status", "unknown"),
+                            "packet_count": capture.get("packet_count", 0),
+                            "tshark_summary": tshark_summary,
+                        }
+                    )
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to read Netshoot summaries from this package.",
+        ) from exc
+
+    return {"captures": captures}
 
 
 @router.get("/demo.zip")

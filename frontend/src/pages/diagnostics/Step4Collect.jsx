@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { SERVICE_STATUS_LABEL, STATUS_LABEL } from './constants';
-import AnalysisReport from '../logAnalysis/AnalysisReport';
-import { analyzeZip } from '../logAnalysis/analyzeZip';
+import {
+  ANALYSIS_BUTTON_SERVICE_IDS,
+  SERVICE_STATUS_LABEL,
+  STATUS_LABEL,
+} from './constants';
 import { formatBytes } from './coreDumps';
 
 const ServiceProgressCard = ({ service }) => {
@@ -11,11 +12,13 @@ const ServiceProgressCard = ({ service }) => {
   const unit = service.unit || 'items';
   const percent = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
   const isPending = status === 'pending';
+  const isCollecting = status === 'collecting';
   const isDone = status === 'done';
   // A pending service hasn't started yet: render an empty (light purple) track
   // so it reads as 0% instead of inheriting the fill's full width.
   const displayPercent = isDone ? 100 : isPending ? 0 : percent;
-  const isIndeterminate = status === 'collecting' && total === 0;
+  // Show a moving bar while collecting if total is unknown or before the first unit completes.
+  const isIndeterminate = isCollecting && (total === 0 || completed === 0);
   const showPercent = isPending || isDone || total > 0;
 
   return (
@@ -24,6 +27,7 @@ const ServiceProgressCard = ({ service }) => {
         <div>
           <div className="check-title">{service.label}</div>
           <div className="check-detail">
+            {isCollecting && <span className="service-running-dot" aria-hidden="true" />}
             {SERVICE_STATUS_LABEL[status] || status}
             {total > 0 ? ` · ${completed} of ${total} ${unit}` : ''}
           </div>
@@ -62,27 +66,15 @@ const ServiceProgressCard = ({ service }) => {
   );
 };
 
-const Step4Collect = ({ collect, collectError, download, onBack }) => {
-  // Analysis of the zip that was just collected (POST /api/analysis/zip)
-  const [report, setReport] = useState(null);
-  const [analyzeError, setAnalyzeError] = useState('');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-
-  const analyzeDownload = async () => {
-    setIsAnalyzing(true);
-    setAnalyzeError('');
-    setReport(null);
-    try {
-      // download.url is a blob: URL for the zip already in the browser, so this doesn't refetch from the cluster
-      const blob = await fetch(download.url).then((res) => res.blob());
-      setReport(await analyzeZip(blob, download.filename));
-    } catch (err) {
-      setAnalyzeError(err.message);
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
+const Step4Collect = ({
+  collect,
+  collectError,
+  download,
+  selectedServices,
+  serviceProgress,
+  onBack,
+  onNavigate,
+}) => {
   const services = collect?.services || [];
   const collectStatus = collect?.status || 'idle';
   const collectFailed =
@@ -90,6 +82,7 @@ const Step4Collect = ({ collect, collectError, download, onBack }) => {
   const serviceErrors = services.filter((service) => service.status === 'error').length;
   const totalErrors = services.reduce((sum, service) => sum + (service.errors || 0), 0);
   const allDone = collectStatus === 'done';
+  const canAnalyze = selectedServices.some((id) => ANALYSIS_BUTTON_SERVICE_IDS.includes(id));
 
   return (
     <>
@@ -161,22 +154,19 @@ const Step4Collect = ({ collect, collectError, download, onBack }) => {
               <a className="btn btn-primary" href={download.url} download={download.filename}>
                 Download diagnostic package ({formatBytes(download.sizeBytes)})
               </a>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={analyzeDownload}
-                disabled={isAnalyzing}
-                aria-busy={isAnalyzing}
-              >
-                {isAnalyzing ? 'Analyzing…' : 'Analyze logs'}
-              </button>
-            </div>
-          )}
-
-          {analyzeError && (
-            <div className="alert alert-error" role="alert">
-              <strong>Analysis failed</strong>
-              <span>{analyzeError}</span>
+              {canAnalyze && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => onNavigate?.('log_analysis', {
+                    packageId: download.id,
+                    services: selectedServices,
+                    serviceProgress,
+                  })}
+                >
+                  Analyze
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -188,7 +178,6 @@ const Step4Collect = ({ collect, collectError, download, onBack }) => {
         </div>
       </div>
     </section>
-    {report && <AnalysisReport report={report} />}
     </>
   );
 };
