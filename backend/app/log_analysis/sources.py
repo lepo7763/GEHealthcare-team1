@@ -78,7 +78,7 @@ def _finish(files: List[PackageFile]) -> List[PackageFile]:
     files = [f for f in files if not _is_junk(f.path)]
     if sum(f.size for f in files) > MAX_UNCOMPRESSED_BYTES:
         raise InvalidLogArchiveError(
-            f"Package is larger than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB"
+            f"Package is larger than limited size."
         )
     depth = strip_wrapper_folders([f.path for f in files])
     for f in files:
