@@ -7,7 +7,6 @@ import { NETSHOOT_SCOPE_TEXT } from './netshootSettings';
 const Step3Review = ({
   result,
   selectedServices,
-  umfDomain,
   umfDuration,
   netshootDuration,
   netshootScope,
@@ -71,7 +70,7 @@ const Step3Review = ({
               <div>
                 <div className="check-title">UMF RTI capture</div>
                 <div className="check-detail">
-                  Domain {umfDomain} · {String(umfDuration).trim()} s
+                  {String(umfDuration).trim()} s
                 </div>
                 <div className="check-detail">
                   Captures live RTI telemetry in a short-lived Kubernetes Job (deleted

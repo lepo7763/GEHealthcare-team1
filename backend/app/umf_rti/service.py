@@ -17,6 +17,7 @@ from kubernetes.stream import stream
 from kubernetes import client
 
 from .config import UmfRtiConfig
+from .discovery_xml import build_discovery_xml
 from .schemas import UmfRtiCaptureResult, UmfRtiParams
 
 
@@ -629,6 +630,18 @@ def write_artifacts(
                 arcname = f"umf_rti/json/{_safe_filename(topic)}.json"
                 zf.writestr(arcname, json.dumps(samples, indent=2))
                 added.append(arcname)
+
+        # Admin Console style discovery snapshot built from discovery.db.
+        discovery_db = os.path.join(result.recording_dir, "discovery.db")
+        if os.path.exists(discovery_db):
+            try:
+                xml_text = build_discovery_xml(discovery_db, result.domain_id)
+                zf.writestr("umf_rti/discovery.xml", xml_text)
+                added.append("umf_rti/discovery.xml")
+            except Exception as e:  # never fail the bundle over this artifact
+                result.warnings.append(f"Could not build discovery.xml: {e!r}")
+        else:
+            result.warnings.append("discovery.db not found; discovery.xml skipped.")
 
     summary_name = "umf_rti/summary.json"
     zf.writestr(summary_name, result.model_dump_json(indent=2))

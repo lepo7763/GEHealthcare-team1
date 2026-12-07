@@ -41,11 +41,8 @@ const axoneIssue = (value) => {
 const Step2Configure = ({
   selected,
   onToggleService,
-  umfDomain,
-  setUmfDomain,
   umfDuration,
   setUmfDuration,
-  umfDomainOptions,
   netshootDuration,
   setNetshootDuration,
   netshootScope,
@@ -65,8 +62,6 @@ const Step2Configure = ({
   onBack,
   onContinue,
 }) => {
-  const domainOption = umfDomainOptions.find((option) => option.domain === Number(umfDomain));
-  const domainValid = Boolean(domainOption);
   const durationValid = validateDuration(umfDuration);
   const netshootDurationValid = validateDuration(netshootDuration, NETSHOOT_MIN_DURATION);
   const netshootScopeValid = Boolean(NETSHOOT_SCOPE_TEXT[netshootScope]);
@@ -87,27 +82,11 @@ const Step2Configure = ({
   // a one-line summary shown while collapsed, and the fields shown while expanded.
   const settingsPanels = {
     'umf-rti': {
-      isValid: domainValid && durationValid,
-      summary: `Domain ${umfDomain}${domainOption ? ` · ${domainOption.label}` : ''} · ${String(umfDuration).trim() || '—'} s`,
+      isValid: durationValid,
+      summary: `${String(umfDuration).trim() || '—'} s`,
       fields: (
         <>
           <div className="form-row">
-            <label className="field grow">
-              <span>Domain</span>
-              <select
-                value={umfDomain}
-                onChange={(e) => setUmfDomain(Number(e.target.value))}
-                aria-invalid={!domainValid}
-              >
-                {umfDomainOptions.map((option) => (
-                  <option key={option.domain} value={option.domain}>
-                    {option.domain} · {option.label}
-                  </option>
-                ))}
-              </select>
-              <small>The DDS domain to record.</small>
-              {!domainValid && <small className="field-error">Choose a domain.</small>}
-            </label>
             <label className="field grow">
               <span>Capture duration (seconds)</span>
               <input

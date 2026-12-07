@@ -7,7 +7,6 @@ import {
   STEP_INFO,
   SERVICES,
   RUNNING_STATUSES,
-  FALLBACK_UMF_DOMAINS,
 } from './diagnostics/constants';
 import { getSettings } from '../lib/settings';
 import Step1Connect from './diagnostics/Step1Connect';
@@ -51,9 +50,7 @@ const Diagnostics = ({ onNavigate }) => {
 
   // UMF RTI capture settings (Step 2). Domain options come from the backend so they
   // stay in sync with the domains it accepts; the fallback mirrors its defaults.
-  const [umfDomain, setUmfDomain] = useState(defaults.umfDomain);
   const [umfDuration, setUmfDuration] = useState(defaults.umfDuration);
-  const [umfDomainOptions, setUmfDomainOptions] = useState(FALLBACK_UMF_DOMAINS);
 
   // Netshoot capture duration (seconds).
   const [netshootDuration, setNetshootDuration] = useState(defaults.netshootDuration);
@@ -166,7 +163,6 @@ const Diagnostics = ({ onNavigate }) => {
       }
     }
     if (selected.includes('umf-rti')) {
-      params.set('umf_domain_id', String(umfDomain));
       params.set('umf_duration_seconds', String(umfDuration).trim());
     }
     if (selected.includes('netshoot')) {
@@ -260,20 +256,6 @@ const Diagnostics = ({ onNavigate }) => {
   };
 
   const loadCorePreview = () => loadPreview('/api/core-dumps', corePreviewAbortRef, setCorePreview);
-
-  // Load the UMF RTI domain options once.
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/umf-rti/domains', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((options) => {
-        if (Array.isArray(options) && options.length > 0) setUmfDomainOptions(options);
-      })
-      .catch(() => {
-        /* keep the fallback list */
-      });
-    return () => controller.abort();
-  }, []);
 
   // Stop polling and abort any in-flight request if the page is left.
   useEffect(() => {
@@ -455,11 +437,8 @@ const Diagnostics = ({ onNavigate }) => {
           <Step2Configure
             selected={selected}
             onToggleService={toggleService}
-            umfDomain={umfDomain}
-            setUmfDomain={setUmfDomain}
             umfDuration={umfDuration}
             setUmfDuration={setUmfDuration}
-            umfDomainOptions={umfDomainOptions}
             netshootDuration={netshootDuration}
             setNetshootDuration={setNetshootDuration}
             netshootScope={netshootScope}
@@ -485,7 +464,6 @@ const Diagnostics = ({ onNavigate }) => {
           <Step3Review
             result={result}
             selectedServices={selectedServices}
-            umfDomain={umfDomain}
             umfDuration={umfDuration}
             netshootDuration={netshootDuration}
             netshootScope={netshootScope}

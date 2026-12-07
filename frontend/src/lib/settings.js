@@ -1,7 +1,6 @@
 // Workstation preferences, saved in this browser's localStorage. Every value read
 // back is validated, so edited or outdated storage falls back to the default.
 import {
-  FALLBACK_UMF_DOMAINS,
   UMF_MIN_DURATION,
   UMF_MAX_DURATION,
 } from '../pages/diagnostics/constants.js';
@@ -30,7 +29,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   host: '192.168.0.3',
   netshootDuration: '30',
   netshootScope: NETSHOOT_DEFAULT_SCOPE,
-  umfDomain: 13,
   umfDuration: '60',
   promSince: DEFAULT_PROM_SINCE,
   coreSince: '',
@@ -56,7 +54,6 @@ const VALIDATORS = {
       : 'Enter an IP address or hostname without spaces.',
   netshootDuration: (v) => durationError(v, NETSHOOT_MIN_DURATION, NETSHOOT_MAX_DURATION),
   netshootScope: (v) => (hasOption(NETSHOOT_SCOPES, v) ? '' : 'Choose a capture scope.'),
-  umfDomain: (v) => (FALLBACK_UMF_DOMAINS.some((o) => o.domain === v) ? '' : 'Choose a domain.'),
   umfDuration: (v) => durationError(v, UMF_MIN_DURATION, UMF_MAX_DURATION),
   promSince: (v) => (hasOption(PROM_PRESETS, v) ? '' : 'Choose a time window.'),
   coreSince: (v) => (hasOption(CORE_PRESETS, v) ? '' : 'Choose a time window.'),

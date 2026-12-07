@@ -3,6 +3,7 @@ import './pages.css';
 
 import AnalysisReport from './logAnalysis/AnalysisReport';
 import NetshootReport from './logAnalysis/NetshootReport';
+import UmfRtiReport from './logAnalysis/UmfRtiReport';
 import { SERVICES } from './diagnostics/constants';
 import ZipUpload from './logAnalysis/ZipUpload';
 import { analyzeFolder, analyzeSavedPackage, analyzeZip } from './logAnalysis/analyzeZip';
@@ -54,6 +55,11 @@ const LogAnalysis = ({ collectionContext }) => {
     report: null,
     error: '',
     isLoading: Boolean(collectionContext?.services?.includes('netshoot')),
+  });
+  const [umfSummary, setUmfSummary] = useState({
+    report: null,
+    error: '',
+    isLoading: Boolean(collectionContext?.services?.includes('umf-rti')),
   });
 
   const activeService = SERVICE_TABS.find((service) => service.id === activeTabId);
@@ -130,6 +136,30 @@ const LogAnalysis = ({ collectionContext }) => {
             error: summaryError.message,
             isLoading: false,
           });
+        });
+    }
+
+    if (selectedServices.includes('umf-rti')) {
+      fetch(
+        `/api/logs/packages/${encodeURIComponent(collectionContext.packageId)}/umf-rti-summary`,
+        { signal: controller.signal },
+      )
+        .then(async (response) => {
+          const body = await response.json().catch(() => null);
+          if (!response.ok) {
+            throw new Error(body?.detail || `Could not load the UMF RTI summary (${response.status}).`);
+          }
+          if (!Array.isArray(body?.topics)) {
+            throw new Error('The backend returned an invalid UMF RTI summary.');
+          }
+          return body;
+        })
+        .then((result) => {
+          if (!cancelled) setUmfSummary({ report: result, error: '', isLoading: false });
+        })
+        .catch((summaryError) => {
+          if (cancelled || summaryError.name === 'AbortError') return;
+          setUmfSummary({ report: null, error: summaryError.message, isLoading: false });
         });
     }
 
@@ -266,6 +296,23 @@ const LogAnalysis = ({ collectionContext }) => {
           </div>
         )}
 
+        {activeTabId === 'umf-rti' && (
+          <div className="log-analysis-content">
+            {umfSummary.isLoading && (
+              <p className="log-analysis-state" role="status">Loading UMF RTI summary…</p>
+            )}
+            {umfSummary.error && (
+              <div className="alert alert-error" role="alert">
+                <strong>Could not load the UMF RTI summary</strong>
+                <span>{umfSummary.error}</span>
+              </div>
+            )}
+            {umfSummary.report && (
+              <UmfRtiReport report={umfSummary.report} packageId={collectionContext?.packageId} />
+            )}
+          </div>
+        )}
+
         {LOG_TOOL_FILTERS[activeTabId] && (
           <div className="log-analysis-content">
             {collectionLog.isLoading && (
@@ -287,7 +334,7 @@ const LogAnalysis = ({ collectionContext }) => {
           </div>
         )}
 
-        {activeService && activeTabId !== 'netshoot' && !LOG_TOOL_FILTERS[activeTabId] && (
+        {activeService && activeTabId !== 'netshoot' && activeTabId !== 'umf-rti' && !LOG_TOOL_FILTERS[activeTabId] && (
           <div className="log-analysis-service-info">
             <section className="log-analysis-state">
               <h2>{activeService.name}</h2>
