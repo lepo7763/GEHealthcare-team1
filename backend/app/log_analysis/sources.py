@@ -10,7 +10,7 @@ from typing import BinaryIO, Callable, List, Sequence
 
 # Refuse uploads that would unzip to more than this. A zip is tiny on the wire but can
 # expand massively (a "zip bomb"), and we read every file into memory line by line.
-MAX_UNCOMPRESSED_BYTES = 500 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
 
 # First path segments the diagnostic package uses (see diagnostics/service.py and each
 # collector). Used to tell the real package root apart from a wrapper folder.
