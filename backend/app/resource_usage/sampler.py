@@ -21,7 +21,7 @@ from app.resource_usage.collector import Snapshot, take_snapshot, watched_namesp
 
 log = logging.getLogger(__name__)
 
-DEFAULT_INTERVAL_S = float(os.environ.get("RESOURCE_USAGE_INTERVAL_SECONDS", "5"))
+DEFAULT_INTERVAL_S = float(os.environ.get("RESOURCE_USAGE_INTERVAL_SECONDS", "1"))
 HISTORY_POINTS = int(os.environ.get("RESOURCE_USAGE_HISTORY_POINTS", "720"))  # 1 h at 5 s
 MAX_PODS = 200
 
