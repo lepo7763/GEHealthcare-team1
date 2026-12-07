@@ -28,11 +28,10 @@ function postZip(path, file, filename) {
 }
 
 // Top-level package folders the backend has an analyzer for (see log_analysis/analyzers).
-// Only these are uploaded from a picked folder, so large captures (netshoot pcaps, core
-// dumps) aren't sent just to be skipped. Add a folder here when its analyzer lands.
-const ANALYZED_FOLDERS = ['axone', 'logs'];
+// Add a folder here when its analyzer lands.
+const ANALYZED_FOLDERS = ['axone', 'logs', 'netshoot'];
 export const NO_SUPPORTED_LOGS_MESSAGE =
-  'No supported logs found. axone/<name>.csv or logs/<namespace>/<pod>/<container>.log. UMF RTI files use umf_rti/,Netshoot PCAPs under netshoot/.';
+  'No supported logs found. Expected axone/*.csv, logs/<namespace>/<pod>/<container>.log, or Netshoot capture archives under netshoot/.';
 
 const splitPath = (file) => (file.relativePath || file.webkitRelativePath || file.name).split('/');
 
