@@ -7,7 +7,8 @@ import zipfile
 from pathlib import Path
 from pathlib import PurePosixPath
 
-from app.cms.service import collect_snapshot
+from kubernetes import client
+from app.cms.collection_service import collect_cms_job_archive
 from app.log_collection.progress import CMS_LABEL, CMS_SERVICE_ID, tracker
 from app.log_collection.schemas import (
     CollectedService,
@@ -102,6 +103,8 @@ def prepare_cms_logs(snapshot_path: Path, staging_dir: Path):
 def collect_cms_into(
     zf: zipfile.ZipFile,
     manifest: LogCollectionManifest,
+    core_api: client.CoreV1Api,
+    batch_api: client.BatchV1Api,
     start_datetime: str,
     end_datetime: str,
 ) -> None:
@@ -119,11 +122,14 @@ def collect_cms_into(
             destination = Path(temp_dir) / "snapshot.zip"
 
             # Generate, poll, download, verify, and clean up CMS
-            collect_snapshot(
-                start_datetime,
-                end_datetime,
-                destination,
-                on_cleanup_warning=cleanup_warnings.append,
+            collect_cms_job_archive(
+                core_api=core_api,
+                batch_api=batch_api,
+                start_datetime=start_datetime,
+                end_datetime=end_datetime,
+                destination=destination,
+                check_cancelled=tracker.check_cancelled,
+                on_cleanup_warning = cleanup_warnings.append,
             )
 
             # Decompress the snapshot logs before adding them to the package.

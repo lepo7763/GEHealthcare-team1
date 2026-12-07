@@ -13,6 +13,7 @@ from app.log_collection.schemas import LogCollectionParams
 from app.umf_rti.schemas import UmfRtiParams
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from unittest.mock import Mock
 import app.log_collection.router as logs_router
 
 def test_collect_snapshot_success(monkeypatch, tmp_path):
@@ -161,7 +162,15 @@ def test_collect_snapshot_cleanup_failure(monkeypatch, tmp_path, caplog):
 
 def test_cms_added_to_diagnostic_zip(monkeypatch, tmp_path):
     # Simulate a successful CMS download
-    def fake_collect(start, end, destination, on_cleanup_warning=None):
+    def fake_collect(
+    core_api,
+    batch_api,
+    start_datetime,
+    end_datetime,
+    destination,
+    check_cancelled=None,
+    on_cleanup_warning=None,
+    ):
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr(
                 "compute-pods.log.gz",
@@ -171,7 +180,7 @@ def test_cms_added_to_diagnostic_zip(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         collector,
-        "collect_snapshot",
+        "collect_cms_job_archive",
         fake_collect,
     )
 
@@ -187,6 +196,8 @@ def test_cms_added_to_diagnostic_zip(monkeypatch, tmp_path):
         collector.collect_cms_into(
             zf,
             manifest,
+            Mock(),
+            Mock(),
             "2026-11-19T00:00:00.000",
             "2026-11-19T00:05:00.000",
         )
@@ -222,7 +233,15 @@ def test_cms_through_diagnostics_orchestrator(monkeypatch):
     received_times = []
 
     # Simulate the CMS service returning a valid ZIP
-    def fake_collect(start_datetime, end_datetime, destination, on_cleanup_warning=None):
+    def fake_collect(
+    core_api,
+    batch_api,
+    start_datetime,
+    end_datetime,
+    destination,
+    check_cancelled=None,
+    on_cleanup_warning=None,
+    ):
         received_times.append((start_datetime, end_datetime))
 
         with zipfile.ZipFile(destination, "w") as archive:
@@ -235,7 +254,7 @@ def test_cms_through_diagnostics_orchestrator(monkeypatch):
 
     monkeypatch.setattr(
         collector,
-        "collect_snapshot",
+        "collect_cms_job_archive",
         fake_collect,
     )
 
@@ -427,7 +446,14 @@ def test_cms_package_endpoint(monkeypatch, tmp_path):
 def test_cms_cleanup_warning_preserves_archive(monkeypatch, tmp_path):
     warning = "CMS cleanup failed: server-side snapshot may remain"
 
-    def fake_collect(start, end, destination, on_cleanup_warning=None):
+    def fake_collect(core_api,
+        batch_api,
+        start_datetime,
+        end_datetime,
+        destination,
+        check_cancelled=None,
+        on_cleanup_warning=None,
+    ):
         # Simulate downloading a valid CMS archive
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr(
@@ -441,7 +467,7 @@ def test_cms_cleanup_warning_preserves_archive(monkeypatch, tmp_path):
 
         return destination
 
-    monkeypatch.setattr(collector, "collect_snapshot", fake_collect)
+    monkeypatch.setattr(collector, "collect_cms_job_archive", fake_collect)
 
     manifest = LogCollectionManifest(
         timestamp_utc="2026-11-19T00:00:00Z",
@@ -454,6 +480,8 @@ def test_cms_cleanup_warning_preserves_archive(monkeypatch, tmp_path):
         collector.collect_cms_into(
             zf,
             manifest,
+            Mock(),
+            Mock(),
             "2026-11-19T00:00:00.000",
             "2026-11-19T00:05:00.000",
         )
@@ -485,7 +513,13 @@ def test_cms_logs_extracted_into_diagnostic_zip(
     import gzip
 
     def fake_collect(
-        start, end, destination, on_cleanup_warning=None
+        core_api,
+        batch_api,
+        start_datetime,
+        end_datetime,
+        destination,
+        check_cancelled=None,
+        on_cleanup_warning=None,
     ):
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr(
@@ -497,7 +531,7 @@ def test_cms_logs_extracted_into_diagnostic_zip(
 
     monkeypatch.setattr(
         collector,
-        "collect_snapshot",
+        "collect_cms_job_archive",
         fake_collect,
     )
 
@@ -512,6 +546,8 @@ def test_cms_logs_extracted_into_diagnostic_zip(
         collector.collect_cms_into(
             archive,
             manifest,
+            Mock(),
+            Mock(),
             "2026-11-19T00:00:00.000",
             "2026-11-19T00:05:00.000",
         )
@@ -528,7 +564,15 @@ def test_cms_logs_extracted_into_diagnostic_zip(
     assert "cms/logs/compute-pods.log" in manifest.collected_files
 
 def test_cms_rejects_unsafe_archive_path(monkeypatch, tmp_path):
-    def fake_collect(start, end, destination, on_cleanup_warning=None):
+    def fake_collect(
+        core_api,
+        batch_api,
+        start_datetime,
+        end_datetime,
+        destination,
+        check_cancelled=None,
+        on_cleanup_warning=None,
+    ):
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr(
                 "../outside.log.gz",
@@ -536,7 +580,7 @@ def test_cms_rejects_unsafe_archive_path(monkeypatch, tmp_path):
             )
         return destination
 
-    monkeypatch.setattr(collector, "collect_snapshot", fake_collect)
+    monkeypatch.setattr(collector, "collect_cms_job_archive", fake_collect)
 
     manifest = LogCollectionManifest(
         timestamp_utc="2026-11-19T00:00:00Z",
@@ -549,6 +593,8 @@ def test_cms_rejects_unsafe_archive_path(monkeypatch, tmp_path):
         collector.collect_cms_into(
             archive,
             manifest,
+            Mock(),
+            Mock(),
             "2026-11-19T00:00:00.000",
             "2026-11-19T00:05:00.000",
         )
@@ -569,7 +615,15 @@ def test_cms_rejects_oversized_log(monkeypatch, tmp_path):
         16,
     )
 
-    def fake_collect(start, end, destination, on_cleanup_warning=None):
+    def fake_collect(core_api,
+        batch_api,
+        start_datetime,
+        end_datetime,
+        destination,
+        check_cancelled=None,
+        on_cleanup_warning=None,
+        ):
+
         with zipfile.ZipFile(destination, "w") as archive:
             archive.writestr(
                 "large.log.gz",
@@ -577,7 +631,7 @@ def test_cms_rejects_oversized_log(monkeypatch, tmp_path):
             )
         return destination
 
-    monkeypatch.setattr(collector, "collect_snapshot", fake_collect)
+    monkeypatch.setattr(collector, "collect_cms_job_archive", fake_collect)
 
     manifest = LogCollectionManifest(
         timestamp_utc="2026-11-19T00:00:00Z",
@@ -590,6 +644,8 @@ def test_cms_rejects_oversized_log(monkeypatch, tmp_path):
         collector.collect_cms_into(
             archive,
             manifest,
+            Mock(),
+            Mock(),
             "2026-11-19T00:00:00.000",
             "2026-11-19T00:05:00.000",
         )
@@ -599,3 +655,227 @@ def test_cms_rejects_oversized_log(monkeypatch, tmp_path):
 
     assert manifest.services[0].status == "error"
     assert "file size limit" in manifest.errors[0].reason
+
+def test_cms_collector_uses_kubernetes_job(monkeypatch, tmp_path):
+    received = {}
+
+    def fake_collect_job(
+        core_api,
+        batch_api,
+        start_datetime,
+        end_datetime,
+        destination,
+        check_cancelled=None,
+        on_cleanup_warning=None,
+    ):
+        received["core"] = core_api
+        received["batch"] = batch_api
+        received["start"] = start_datetime
+        received["end"] = end_datetime
+        received["cancel"] = check_cancelled
+
+        with zipfile.ZipFile(destination, "w") as archive:
+            archive.writestr(
+                "compute-pods.log.gz",
+                gzip.compress(b"CMS collected through Job"),
+            )
+
+        return destination
+
+    monkeypatch.setattr(
+        collector,
+        "collect_cms_job_archive",
+        fake_collect_job,
+    )
+
+    core = Mock()
+    batch = Mock()
+
+    manifest = LogCollectionManifest(
+        timestamp_utc="2026-12-01T00:00:00Z",
+        total_logs_collected=0,
+    )
+
+    output = tmp_path / "diagnostics.zip"
+
+    with zipfile.ZipFile(output, "w") as archive:
+        collector.collect_cms_into(
+            archive,
+            manifest,
+            core,
+            batch,
+            "2026-12-01T14:00:00.000",
+            "2026-12-01T14:15:00.000",
+        )
+
+    with zipfile.ZipFile(output) as archive:
+        assert archive.read(
+            "cms/logs/compute-pods.log"
+        ) == b"CMS collected through Job"
+
+    assert received["core"] is core
+    assert received["batch"] is batch
+    assert received["start"] == "2026-12-01T14:00:00.000"
+    assert received["end"] == "2026-12-01T14:15:00.000"
+    assert received["cancel"] is not None
+    assert manifest.services[0].status == "done"
+
+def test_cms_cancellation_deletes_server_snapshot(
+    monkeypatch, tmp_path
+):
+    filename = "SerialUnknown_cancelled.zip"
+    deleted = []
+
+    monkeypatch.setattr(
+        service,
+        "generate_snapshot",
+        lambda start, end: (
+            "Sprsnap generation request submitted "
+            f"successfully:{filename}"
+        ),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "delete_snapshot",
+        lambda name: deleted.append(name),
+    )
+
+    def cancel():
+        raise RuntimeError("CMS collection cancelled")
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        service.collect_snapshot(
+            "2026-12-01T14:00:00.000",
+            "2026-12-01T16:00:00.000",
+            tmp_path / "snapshot.zip",
+            check_cancelled=cancel,
+        )
+
+    assert deleted == [filename]
+    assert not (tmp_path / "snapshot.zip").exists()
+
+def test_delete_snapshot_retries_404(monkeypatch):
+    from urllib.error import HTTPError
+
+    attempts = []
+
+    def fake_delete(filename):
+        attempts.append(filename)
+
+        if len(attempts) == 1:
+            raise HTTPError(
+                "http://cms",
+                404,
+                "Not Found",
+                None,
+                None,
+            )
+
+    monkeypatch.setattr(
+        service,
+        "delete_snapshot",
+        fake_delete,
+    )
+
+    monkeypatch.setattr(
+        service.time,
+        "sleep",
+        lambda seconds: None,
+    )
+
+    service.delete_snapshot_with_retry(
+        "test-snapshot.zip",
+    )
+
+    assert attempts == [
+        "test-snapshot.zip",
+        "test-snapshot.zip",
+    ]
+
+def test_cms_records_snapshot_name_before_cancellation(
+    monkeypatch, tmp_path
+):
+    filename = "SerialUnknown_cancelled.zip"
+
+    recorded_names = []
+    deleted_names = []
+
+    monkeypatch.setattr(
+        service,
+        "generate_snapshot",
+        lambda start, end: (
+            "Sprsnap generation request submitted "
+            f"successfully:{filename}"
+        ),
+    )
+
+    monkeypatch.setattr(
+        service,
+        "delete_snapshot",
+        lambda name: deleted_names.append(name),
+    )
+
+    def cancel():
+        raise RuntimeError("CMS collection cancelled")
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        service.collect_snapshot(
+            "2026-12-01T14:00:00.000",
+            "2026-12-01T16:00:00.000",
+            tmp_path / "snapshot.zip",
+            check_cancelled=cancel,
+            on_snapshot_named=recorded_names.append,
+        )
+
+    assert recorded_names == [filename]
+    assert deleted_names == [filename]
+
+def test_snapshot_named_before_wait(monkeypatch, tmp_path):
+    events = []
+
+    filename = "SerialUnknown_test.zip"
+
+    monkeypatch.setattr(
+        service,
+        "generate_snapshot",
+        lambda start, end: (
+            "Sprsnap generation request submitted successfully:"
+            + filename
+        ),
+    )
+
+    def fake_wait(filename, **kwargs):
+        events.append("wait")
+        raise RuntimeError("Collection cancelled")
+
+    monkeypatch.setattr(
+        service,
+        "wait_for_snapshot",
+        fake_wait,
+    )
+
+    cleanup = Mock()
+
+    monkeypatch.setattr(
+        service,
+        "delete_snapshot_with_retry",
+        cleanup,
+    )
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        service.collect_snapshot(
+            "2026-12-01T14:00:00.000",
+            "2026-12-01T14:15:00.000",
+            tmp_path / "snapshot.zip",
+            on_snapshot_named=lambda name: events.append(
+                "named"
+            ),
+        )
+
+    assert events == ["named", "wait"]
+
+    cleanup.assert_called_once_with(
+        filename,
+        timeout_seconds=6,
+    )
