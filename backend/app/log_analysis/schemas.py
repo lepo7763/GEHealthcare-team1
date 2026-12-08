@@ -176,6 +176,23 @@ class NetshootReport(BaseModel):
     captures: List[NetshootCapture] = []
 
 
+class UmfRtiReport(BaseModel):
+    """UMF RTI capture summary; same fields as the saved-package umf-rti-summary."""
+
+    error: Optional[str] = None
+    domain_id: Optional[int] = None
+    duration_seconds: Optional[int] = None
+    total_samples: Optional[int] = None
+    warnings: List[str] = []
+    recording_files: List[str] = []
+    participants: List[dict] = []
+    counts: Dict[str, int] = {}
+    topics: List[dict] = []
+    has_discovery: bool = False
+    has_discovery_xml: bool = False
+    discovery_xml: Optional[str] = None
+
+
 class AnalysisReport(BaseModel):
     collected_at: Optional[str] = None
     # Tools found in the package, in display order, e.g. ["axone", "kubernetes", "netshoot"]
@@ -183,6 +200,7 @@ class AnalysisReport(BaseModel):
     kubernetes: Optional[KubernetesReport] = None
     axone: Optional[AxoneReport] = None
     netshoot: Optional[NetshootReport] = None
+    umf_rti: Optional[UmfRtiReport] = None
     # Things the collector could not fetch, copied from manifest.json
     collection_errors: List[dict] = []
     # Files in the package we did not analyze, with the reason

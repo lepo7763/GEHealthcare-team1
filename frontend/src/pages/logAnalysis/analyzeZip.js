@@ -29,9 +29,9 @@ function postZip(path, file, filename) {
 
 // Top-level package folders the backend has an analyzer for (see log_analysis/analyzers).
 // Add a folder here when its analyzer lands.
-const ANALYZED_FOLDERS = ['axone', 'logs', 'netshoot'];
+const ANALYZED_FOLDERS = ['axone', 'logs', 'netshoot', 'umf_rti'];
 export const NO_SUPPORTED_LOGS_MESSAGE =
-  'No supported logs found. Expected axone/*.csv, logs/<namespace>/<pod>/<container>.log, or Netshoot capture archives under netshoot/.';
+  'No supported logs found. Expected axone/*.csv, logs/<namespace>/<pod>/<container>.log, Netshoot capture archives under netshoot/, or UMF RTI results under umf_rti/.';
 
 const splitPath = (file) => (file.relativePath || file.webkitRelativePath || file.name).split('/');
 
@@ -48,6 +48,15 @@ function packageDepth(files) {
   return depth;
 }
 
+// The UMF RTI analyzer only reads metadata, so recorded samples (possible patient data)
+// are never uploaded from a folder.
+const UMF_RTI_FILES = [
+  'umf_rti/summary.json',
+  'umf_rti/ERROR.txt',
+  'umf_rti/discovery.xml',
+  'umf_rti/recording/discovery.db',
+];
+
 // Paths relative to the package root for the files an analyzer wants; others are left out.
 export function packageFiles(files) {
   const list = Array.from(files);
@@ -55,7 +64,8 @@ export function packageFiles(files) {
   if (depth === Infinity) return [];
   return list
     .map((file) => ({ file, path: splitPath(file).slice(depth).join('/') }))
-    .filter(({ path }) => path === 'manifest.json' || ANALYZED_FOLDERS.includes(path.split('/')[0]));
+    .filter(({ path }) => path === 'manifest.json' || ANALYZED_FOLDERS.includes(path.split('/')[0]))
+    .filter(({ path }) => !path.startsWith('umf_rti/') || UMF_RTI_FILES.includes(path));
 }
 
 export const analyzeZip = (file, filename = 'logs.zip') =>

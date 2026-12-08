@@ -4,6 +4,7 @@ import { ChevronRightIcon } from 'lucide-react';
 import AxoneReport from './AxoneReport';
 import KubernetesReport from './KubernetesReport';
 import NetshootReport from './NetshootReport';
+import UmfRtiReport from './UmfRtiReport';
 import { NO_SUPPORTED_LOGS_MESSAGE } from './analyzeZip';
 
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -30,6 +31,21 @@ const kubernetesSummary = (r) => [
   },
 ];
 
+const netshootSummary = (r) => {
+  const packets = r.captures.reduce((sum, c) => sum + (c.packet_count || 0), 0);
+  return [
+    { text: plural(r.captures.length, 'capture') },
+    { text: plural(packets, 'packet') },
+  ];
+};
+
+const umfRtiSummary = (r) => [
+  { text: plural(r.counts.topics ?? 0, 'topic') },
+  { text: plural(r.total_samples ?? 0, 'sample') },
+  { text: plural(r.warnings.length, 'warning'), tone: r.warnings.length ? 'warning' : undefined },
+  ...(r.error ? [{ text: 'capture failed', tone: 'error' }] : []),
+];
+
 // Renders the AnalysisReport returned by POST /api/analysis/zip or /folder.
 // The backend analyzes every tool it finds in the package; each one is a row the
 // engineer opens for the full report. Add a tool by giving it an entry in TOOLS
@@ -42,6 +58,8 @@ const TOOLS = [
     Component: KubernetesReport,
     summarize: kubernetesSummary,
   },
+  { id: 'netshoot', label: 'Netshoot network capture', Component: NetshootReport, summarize: netshootSummary },
+  { id: 'umf_rti', label: 'UMF RTI', Component: UmfRtiReport, summarize: umfRtiSummary },
 ];
 
 // Package folders with no analyzer yet, named so the engineer knows they weren't read
@@ -50,7 +68,6 @@ const PENDING_LABELS = {
   'core-dumps': 'Core dumps',
   firewall: 'Firewall',
   prometheus: 'Prometheus',
-  umf_rti: 'UMF/RTI',
 };
 
 const AnalysisReport = ({ report, toolFilter }) => {
@@ -60,12 +77,7 @@ const AnalysisReport = ({ report, toolFilter }) => {
       report[t.id] &&
       (!toolFilter || toolFilter.includes(t.id)),
   );
-  const showNetshoot = Boolean(
-    report.tools_detected.includes('netshoot')
-      && report.netshoot
-      && (!toolFilter || toolFilter.includes('netshoot')),
-  );
-  const hasDetectedTools = detected.length > 0 || showNetshoot;
+  const hasDetectedTools = detected.length > 0;
   // With a single tool there is nothing to choose between, so it starts open.
   const [open, setOpen] = useState(
     () => new Set(detected.length === 1 ? [detected[0].id] : []),
@@ -173,8 +185,6 @@ const AnalysisReport = ({ report, toolFilter }) => {
           </div>
         )}
       </section>
-
-      {showNetshoot && <NetshootReport report={report.netshoot} />}
 
       {problems.length > 0 && (
         <section className="card" aria-labelledby="problems-title">

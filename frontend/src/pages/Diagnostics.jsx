@@ -36,7 +36,7 @@ const formatErrorDetail = (detail) => {
     .join('; ');
 };
 
-const Diagnostics = ({ onNavigate }) => {
+const Diagnostics = ({ onNavigate, onKeepAliveChange }) => {
   // Saved defaults from the Settings page, read when this page opens.
   const [defaults] = useState(getSettings);
   const [host, setHost] = useState(defaults.host);
@@ -261,6 +261,12 @@ const Diagnostics = ({ onNavigate }) => {
       if (corePreviewAbortRef.current) corePreviewAbortRef.current.abort();
     };
   }, []);
+
+  // While on the Collect step, Dashboard keeps this page mounted (hidden) when another
+  // page is opened, so the run and its results are still there on return.
+  useEffect(() => {
+    onKeepAliveChange?.(step === 4);
+  }, [step, onKeepAliveChange]);
 
   const toggleService = (id) => {
     // Scan the node the first time Core Dumps is selected.

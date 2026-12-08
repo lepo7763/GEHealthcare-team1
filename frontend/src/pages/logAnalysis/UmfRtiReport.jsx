@@ -26,6 +26,13 @@ const UmfRtiReport = ({ report, packageId }) => {
   const warnings = Array.isArray(report?.warnings) ? report.warnings : [];
   const participant = report?.participants?.[0];
   const hasSamples = (report?.total_samples ?? 0) > 0;
+  // Saved packages are downloaded from the backend; uploads carry the XML in the report
+  let xmlHref = null;
+  if (report.has_discovery_xml && packageId) {
+    xmlHref = `/api/logs/packages/${encodeURIComponent(packageId)}/umf-rti/discovery.xml`;
+  } else if (report.discovery_xml) {
+    xmlHref = `data:application/xml;charset=utf-8,${encodeURIComponent(report.discovery_xml)}`;
+  }
 
   return (
     <div className="page-stack">
@@ -38,10 +45,10 @@ const UmfRtiReport = ({ report, packageId }) => {
               Recorded sample values are not shown.
             </p>
           </div>
-          {report.has_discovery_xml && packageId && (
+          {xmlHref && (
             <a
               className="btn btn-secondary"
-              href={`/api/logs/packages/${encodeURIComponent(packageId)}/umf-rti/discovery.xml`}
+              href={xmlHref}
               download="discovery.xml"
             >
               <DownloadIcon aria-hidden="true" /> Download discovery.xml

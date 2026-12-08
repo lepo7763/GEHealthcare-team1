@@ -10,7 +10,7 @@ import json
 import os
 import tempfile
 import zipfile
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from .discovery_xml import (
     _DURABILITY,
@@ -113,29 +113,33 @@ def summarize_package(zip_path: str) -> dict:
     unreadable data (the router turns those into a 500).
     """
     with zipfile.ZipFile(zip_path) as zf:
-        names = set(zf.namelist())
-        if not any(n.startswith("umf_rti/") for n in names):
-            raise NoUmfRtiDataError
+        return summarize_files(set(zf.namelist()), zf.read)
 
-        summary: dict = {}
-        if SUMMARY_PATH in names:
-            summary = json.loads(zf.read(SUMMARY_PATH))
-            if not isinstance(summary, dict):
-                raise ValueError("Invalid UMF RTI summary")
 
-        error = None
-        if ERROR_PATH in names:
-            error = zf.read(ERROR_PATH).decode("utf-8", errors="replace").strip()
+def summarize_files(names: set, read: Callable[[str], bytes]) -> dict:
+    """Same summary from any file source: `names` are package paths, `read` loads one."""
+    if not any(n.startswith("umf_rti/") for n in names):
+        raise NoUmfRtiDataError
 
-        participants: List[dict] = []
-        pubs: List[dict] = []
-        subs: List[dict] = []
-        if DISCOVERY_DB_PATH in names:
-            with tempfile.TemporaryDirectory(prefix="umf-rti-analyze-") as tmp:
-                db_path = os.path.join(tmp, "discovery.db")
-                with open(db_path, "wb") as f:
-                    f.write(zf.read(DISCOVERY_DB_PATH))
-                participants, pubs, subs = load_discovery(db_path)
+    summary: dict = {}
+    if SUMMARY_PATH in names:
+        summary = json.loads(read(SUMMARY_PATH))
+        if not isinstance(summary, dict):
+            raise ValueError("Invalid UMF RTI summary")
+
+    error = None
+    if ERROR_PATH in names:
+        error = read(ERROR_PATH).decode("utf-8", errors="replace").strip()
+
+    participants: List[dict] = []
+    pubs: List[dict] = []
+    subs: List[dict] = []
+    if DISCOVERY_DB_PATH in names:
+        with tempfile.TemporaryDirectory(prefix="umf-rti-analyze-") as tmp:
+            db_path = os.path.join(tmp, "discovery.db")
+            with open(db_path, "wb") as f:
+                f.write(read(DISCOVERY_DB_PATH))
+            participants, pubs, subs = load_discovery(db_path)
 
     samples = {
         _topic_key(k): v for k, v in (summary.get("topic_sample_counts") or {}).items()

@@ -5,7 +5,6 @@ import Environments from './pages/Environments';
 import Diagnostics from './pages/Diagnostics';
 import LogAnalysis from './pages/LogAnalysis';
 import PrivacyScan from './pages/PrivacyScan';
-import AuditLog from './pages/AuditLog';
 import ResourceUsage from './pages/ResourceUsage';
 import Settings from './pages/Settings';
 
@@ -71,19 +70,6 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
-  {
-    id: 'audit_log',
-    label: 'Audit Log',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-        <polyline points="14 2 14 8 20 8"></polyline>
-        <line x1="16" y1="13" x2="8" y2="13"></line>
-        <line x1="16" y1="17" x2="8" y2="17"></line>
-        <polyline points="10 9 9 9 8 9"></polyline>
-      </svg>
-    ),
-  },
 ];
 
 const CORNER_ITEMS = [
@@ -109,6 +95,8 @@ const Dashboard = ({ user, onSignOut }) => {
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
   const [logAnalysisContext, setLogAnalysisContext] = useState(null);
 
+  const [keepDiagnostics, setKeepDiagnostics] = useState(false);
+
   const navigate = (tab, context = null) => {
     setActiveTab(tab);
     setLogAnalysisContext(tab === 'log_analysis' ? context : null);
@@ -118,8 +106,6 @@ const Dashboard = ({ user, onSignOut }) => {
     switch (activeTab) {
       case 'environments':
         return <Environments onNavigate={navigate} />;
-      case 'diagnostics':
-        return <Diagnostics onNavigate={navigate} />;
       case 'log_analysis':
         return (
           <LogAnalysis
@@ -131,14 +117,15 @@ const Dashboard = ({ user, onSignOut }) => {
         return <PrivacyScan />;
       case 'resource_usage':
         return <ResourceUsage />;
-      case 'audit_log':
-        return <AuditLog />;
       case 'settings':
         return <Settings />;
       default:
-        return <Diagnostics onNavigate={navigate} />;
+        return null;
     }
   };
+
+  const showDiagnostics = !ALL_PAGES.some((item) => item.id === activeTab)
+    || activeTab === 'diagnostics';
 
   const currentItem = ALL_PAGES.find((item) => item.id === activeTab) || NAV_ITEMS[0];
 
@@ -248,6 +235,11 @@ const Dashboard = ({ user, onSignOut }) => {
         </header>
 
         <div className="eds-canvas-body">
+          {(showDiagnostics || keepDiagnostics) && (
+            <div hidden={!showDiagnostics}>
+              <Diagnostics onNavigate={navigate} onKeepAliveChange={setKeepDiagnostics} />
+            </div>
+          )}
           {renderActivePage()}
         </div>
       </main>

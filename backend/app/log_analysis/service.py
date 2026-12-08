@@ -25,8 +25,8 @@ from .sources import (  # noqa: F401
 )
 
 KNOWN_LAYOUT_HINT = (
-    "Expected axone/<name>.csv, logs/<namespace>/<pod>/<container>.log, or "
-    "Netshoot capture archives under netshoot/."
+    "Expected axone/<name>.csv, logs/<namespace>/<pod>/<container>.log, "
+    "Netshoot capture archives under netshoot/, or UMF RTI results under umf_rti/."
 )
 
 
