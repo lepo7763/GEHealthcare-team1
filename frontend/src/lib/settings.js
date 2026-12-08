@@ -17,7 +17,12 @@ import { CUSTOM_RANGE } from '../pages/diagnostics/timeRange.js';
 export const SETTINGS_KEY = 'iomt-analysis-settings';
 
 // There is deliberately no "never" choice.
-export const LOCK_MINUTE_OPTIONS = [1, 5, 10, 15];
+// In minutes; the first entry is 10 seconds.
+export const LOCK_MINUTE_OPTIONS = [1 / 6, 1, 5, 10, 15];
+export const lockDurationLabel = (minutes) => {
+  if (minutes < 1) return `${Math.round(minutes * 60)} seconds`;
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+};
 
 // Custom dates are left out: a saved date range goes stale.
 const presetsOnly = (options) => options.filter((option) => option.value !== CUSTOM_RANGE);

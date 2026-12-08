@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import PasswordInput from './components/PasswordInput';
 import './SignIn.css';
+import { lockDurationLabel } from './lib/settings';
 
 // Shown on top of the dashboard after the idle timeout. The dashboard stays
 // mounted underneath so running collections keep going.
@@ -39,7 +40,7 @@ const LockScreen = ({ user, lockMinutes, onUnlock, onSignOut }) => {
         <div className="logo-circle lock-logo">GE</div>
         <h2 id="lock-title">Session locked</h2>
         <p className="lock-text">
-          Locked after {lockMinutes} {lockMinutes === 1 ? 'minute' : 'minutes'} of inactivity. Any diagnostic collection in progress is still
+          Locked after {lockDurationLabel(lockMinutes)} of inactivity. Any diagnostic collection in progress is still
           running. Enter your password to continue as <strong>{user?.id || 'your account'}</strong>.
         </p>
 

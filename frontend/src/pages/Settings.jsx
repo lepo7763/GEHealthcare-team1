@@ -5,6 +5,7 @@ import {
   CORE_PRESETS,
   DEFAULT_SETTINGS,
   LOCK_MINUTE_OPTIONS,
+  lockDurationLabel,
   PROM_PRESETS,
   saveSettings,
   validateSettings,
@@ -114,7 +115,7 @@ const Settings = () => {
             onChange={(value) => update('lockMinutes')(Number(value))}
             options={LOCK_MINUTE_OPTIONS.map((minutes) => ({
               value: minutes,
-              label: `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} of inactivity`,
+              label: `${lockDurationLabel(minutes)} of inactivity`,
             }))}
           />
         </div>
