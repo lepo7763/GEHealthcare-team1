@@ -105,7 +105,7 @@ const ALL_PAGES = [
 ];
 
 const Dashboard = ({ user, onSignOut }) => {
-  const [activeTab, setActiveTab] = useState('diagnostics');
+  const [activeTab, setActiveTab] = useState('environments');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState(false);
   const [logAnalysisContext, setLogAnalysisContext] = useState(null);
 
